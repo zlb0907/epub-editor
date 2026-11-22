@@ -36,6 +36,8 @@
       <span id="save-state" class="save-state">就绪</span>
     </div>
 
+    <div id="tabbar" class="tabbar"></div>
+
     <main class="editor-wrap">
       <div id="editor"></div>
       <!-- 全屏编辑时的悬浮工具条 -->
@@ -53,6 +55,7 @@
       <span id="stat-chars">0 字</span>
       <span id="stat-lines">1 行</span>
       <span id="stat-format">TXT</span>
+      <span id="stat-progress" class="stat-progress" title="当前章节进度">无章节</span>
       <button id="stat-toc" class="stat-btn" title="章节目录">目录</button>
       <button id="stat-goal" class="stat-btn goal-stat" title="码字目标">码字</button>
       <span id="stat-saved">未保存</span>
@@ -116,6 +119,7 @@
         <button id="tab-images" class="backup-tab" data-tab="images">图片</button>
         <button id="tab-info" class="backup-tab" data-tab="info">信息</button>
         <button id="tab-meta" class="backup-tab" data-tab="meta">元数据</button>
+        <button id="tab-snippets" class="backup-tab" data-tab="snippets">片段</button>
       </div>
       <div id="book-outline-pane">
         <div class="outline-toolbar">
@@ -126,7 +130,11 @@
         <div id="toc-list" class="encoding-list outline-list"></div>
       </div>
       <div id="book-images-pane" hidden>
-        <div class="encoding-hint">列出正文中引用的图片。可重命名、删除；未被引用的图片会标出。</div>
+        <div class="encoding-hint">可添加本地图片（自动压缩），拖动 ⠿ 调整正文中的图片顺序，✕ 删除。</div>
+        <div class="image-add-row">
+          <button id="btn-image-add" class="drawer-head-btn">＋添加图片（从本机选择）</button>
+          <input id="image-input" type="file" accept="image/*" hidden />
+        </div>
         <div id="image-list" class="encoding-list image-list"></div>
       </div>
       <div id="book-info-pane" hidden>
@@ -144,6 +152,14 @@
           <button id="btn-meta-save" class="library-btn primary">保存元数据</button>
         </div>
       </div>
+      <div id="book-snippets-pane" hidden>
+        <div class="encoding-hint">常用语插入到光标处。片段存在本机，不随整库备份。</div>
+        <div class="snippet-add-row">
+          <input id="snippet-input" type="text" placeholder="输入常用语或开场白" />
+          <button id="btn-snippet-add" class="drawer-head-btn">＋添加</button>
+        </div>
+        <div id="snippet-list" class="encoding-list snippet-list"></div>
+      </div>
     </aside>
 
     <div id="trash-mask" class="drawer-mask" data-role="trash-mask"></div>
@@ -155,6 +171,16 @@
       </div>
       <div class="encoding-hint">删除的文档保留 30 天，可随时恢复；超期自动清理。</div>
       <div id="trash-list" class="encoding-list"></div>
+    </aside>
+
+    <div id="diff-mask" class="drawer-mask" data-role="diff-mask"></div>
+    <aside id="diff-sheet" class="encoding-sheet outline-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>版本对比</span>
+        <button id="btn-close-diff" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div id="diff-summary" class="encoding-hint"></div>
+      <div id="diff-view" class="diff-view"></div>
     </aside>
 
     <div id="goal-mask" class="drawer-mask" data-role="goal-mask"></div>

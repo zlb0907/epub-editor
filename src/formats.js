@@ -586,28 +586,52 @@ ${spine}
 </package>`
 }
 
-// 正文（已把图片占位换成 <img> 标签）转 xhtml 段落；保护 img 标签不被转义
-function textToParagraphs(text) {
+function inlineMarkdown(s) {
+  let out = escapeHtml(s)
+  out = out.replace(/`([^`]+)`/g, '<code>$1</code>')
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+  out = out.replace(/_([^_\n]+)_/g, '<em>$1</em>')
+  out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, href) => {
+    const safeHref = String(href).replace(/^\s*javascript:/i, '')
+    return `<a href="${escapeXml(safeHref)}">${label}</a>`
+  })
+  return out
+}
+
+// Markdown 子集 → XHTML；保护已替换好的 <img> 标签不被转义
+function markdownToHtml(text) {
   const imgs = []
-  let safe = (text || '').replace(/<img\b[^>]*>/gi, (m) => {
+  const safe = String(text || '').replace(/<img\b[^>]*>/gi, (m) => {
     imgs.push(m)
     return `\u0001${imgs.length - 1}\u0001`
   })
-  safe = escapeHtml(safe).replace(/\u0001(\d+)\u0001/g, (_, i) => imgs[Number(i)])
-  return safe
-    .split(/\n{2,}/)
-    .map((block) => `<p>${block.replace(/\n/g, '<br/>')}</p>`)
-    .join('\n')
+  const body = safe.split(/\n{2,}/).map((block) => {
+    const trimmed = block.trim()
+    if (!trimmed) return ''
+    if (/^---+$/.test(trimmed)) return '<hr/>'
+    const h = trimmed.match(/^(#{1,6})\s+(.*)$/)
+    if (h) return `<h${h[1].length}>${inlineMarkdown(h[2])}</h${h[1].length}>`
+    const lines = trimmed.split('\n')
+    if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
+      return `<ul>\n${lines.map((l) => `<li>${inlineMarkdown(l.replace(/^\s*[-*]\s+/, ''))}</li>`).join('\n')}\n</ul>`
+    }
+    if (lines.every((l) => /^\s*\d+\.\s+/.test(l))) {
+      return `<ol>\n${lines.map((l) => `<li>${inlineMarkdown(l.replace(/^\s*\d+\.\s+/, ''))}</li>`).join('\n')}\n</ol>`
+    }
+    return `<p>${lines.map(inlineMarkdown).join('<br/>')}</p>`
+  }).join('\n')
+  return body.replace(/\u0001(\d+)\u0001/g, (_, i) => imgs[Number(i)])
 }
 
-function textToXhtml(title, text) {
+function buildChapterXhtml(title, bodyHtml, cssNames = [], addHeading = true) {
+  const links = cssNames.map((n) => `<link rel="stylesheet" type="text/css" href="styles/${escapeXml(n)}"/>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="zh-CN">
-<head><title>${escapeXml(title)}</title><meta charset="utf-8"/></head>
+<head><title>${escapeXml(title)}</title><meta charset="utf-8"/>${links ? '\n' + links : ''}</head>
 <body>
-<h1>${escapeHtml(title)}</h1>
-${textToParagraphs(text)}
+${addHeading ? `<h1>${escapeHtml(title)}</h1>\n` : ''}${bodyHtml}
 </body>
 </html>`
 }
@@ -616,6 +640,40 @@ ${textToParagraphs(text)}
  * 解析文件。返回 { format, content, encoding, raw, suggestedTitle }
  * raw 为原始字节（ArrayBuffer），供后续手动切换编码使用。
  */
+// 解析 NCX 嵌套目录：返回 [{ title, href, children }]
+function parseNcxTree(ncx) {
+  const roots = []
+  const stack = []
+  const re = /<navPoint\b[^>]*>|<\/navPoint>|<navLabel>([\s\S]*?)<\/navLabel>|<content\b[^>]*src=["']([^"']+)["'][^>]*\/?>/gi
+  let m
+  while ((m = re.exec(ncx))) {
+    if (/^<navPoint\b/i.test(m[0])) {
+      const node = { title: '', href: '', children: [] }
+      if (stack.length) stack[stack.length - 1].children.push(node)
+      else roots.push(node)
+      stack.push(node)
+    } else if (/^<\/navPoint>/i.test(m[0])) {
+      stack.pop()
+    } else if (m[1] !== undefined && stack.length) {
+      stack[stack.length - 1].title = stripHtml(m[1]).trim()
+    } else if (m[2] !== undefined && stack.length) {
+      stack[stack.length - 1].href = m[2].split('#')[0]
+    }
+  }
+  return roots
+}
+
+// 无 NCX 时从 EPUB3 nav.xhtml 取 href → 标题（平表，卷层级不在 nav 里恢复）
+function parseNavXhtml(html) {
+  const nav = html.match(/<nav\b[^>]*epub:type=["']toc["'][^>]*>([\s\S]*?)<\/nav>/i)
+  const out = {}
+  if (!nav) return out
+  const re = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi
+  let m
+  while ((m = re.exec(nav[1]))) out[m[1].split('#')[0]] = stripHtml(m[2]).trim()
+  return out
+}
+
 // 从 EPUB 里按阅读顺序提取章节与图片
 async function parseEpub(file) {
   const zip = await JSZip.loadAsync(file)
@@ -647,7 +705,10 @@ async function parseEpub(file) {
       const id = (attrs.match(/\bid=["']([^"']+)["']/i) || [])[1]
       const href = (attrs.match(/\bhref=["']([^"']+)["']/i) || [])[1]
       const mime = (attrs.match(/media-type=["']([^"']+)["']/i) || [])[1]
-      if (id && href) manifest[id] = { href, mime }
+      if (id && href) {
+        const props = (attrs.match(/properties=["']([^"']+)["']/i) || [])[1] || ''
+        manifest[id] = { href, mime, properties: props }
+      }
       if (mime && /dtbncx\+xml/.test(mime)) ncxHref = href
     }
     const spineBlock = opf.match(/<spine\b[^>]*>([\s\S]*?)<\/spine>/i)
@@ -661,22 +722,35 @@ async function parseEpub(file) {
     }
   }
 
-  // 3. 解析目录（NCX）拿章节标题：href → 标题
+  // 3. 解析目录：优先 NCX（可恢复卷层级），否则 EPUB3 nav.xhtml
   const navTitles = {}
+  let navTree = []
   if (ncxHref) {
     const ncxPath = resolveZipPath(opfDir, ncxHref)
-    if (files[ncxPath]) {
-      const ncx = await files[ncxPath].async('string')
-      const npRe = /<navPoint\b[^>]*>([\s\S]*?)<\/navPoint>/gi
-      let nm
-      while ((nm = npRe.exec(ncx))) {
-        const block = nm[1]
-        const label = (block.match(/<text>([\s\S]*?)<\/text>/i) || [])[1]
-        const src = (block.match(/<content\b[^>]*src=["']([^"']+)["']/i) || [])[1]
-        if (src && label) navTitles[src.split('#')[0]] = stripHtml(label).trim()
+    if (files[ncxPath]) navTree = parseNcxTree(await files[ncxPath].async('string'))
+  }
+  if (!navTree.length) {
+    const navItem = Object.values(manifest).find((v) => /\bnav\b/i.test(v.properties || '') || /nav\.x?html$/i.test(v.href))
+    if (navItem) {
+      const navPath = resolveZipPath(opfDir, navItem.href)
+      if (files[navPath]) {
+        Object.assign(navTitles, parseNavXhtml(decodeEpubHtml(await files[navPath].async('uint8array'))))
       }
     }
   }
+  // href → 所属卷名路径（多级目录只取第一层作为卷，与导出的 NCX 嵌套一致）
+  const volByHref = new Map()
+  const collectNav = (nodes, path) => {
+    for (const n of nodes) {
+      if (n.href) navTitles[n.href] = n.title
+      if (n.children && n.children.length) {
+        const nextPath = path.concat(n.title || '卷')
+        for (const c of n.children) if (c.href) volByHref.set(c.href, nextPath)
+        collectNav(n.children, nextPath)
+      }
+    }
+  }
+  collectNav(navTree, [])
 
   // 4. 确定要提取的章节文件列表（spine 优先；否则按文件名排序）
   let entries = []
@@ -684,7 +758,7 @@ async function parseEpub(file) {
     for (const id of spine) {
       const item = manifest[id]
       if (item && /\.x?html$/i.test(item.href)) {
-        entries.push({ path: resolveZipPath(opfDir, item.href), title: navTitles[item.href] })
+        entries.push({ path: resolveZipPath(opfDir, item.href), href: item.href, title: navTitles[item.href] })
       }
     }
   }
@@ -692,17 +766,23 @@ async function parseEpub(file) {
     entries = Object.keys(files)
       .filter((n) => /\.x?html$/i.test(n) && !files[n].dir)
       .sort()
-      .map((n) => ({ path: n, title: navTitles[n] }))
+      .map((n) => ({ path: n, href: n, title: navTitles[n] }))
   }
 
   // 5. 逐章提取：图片转 base64 存入 images，正文用标记拼装
   const images = {}
   const missingImages = []
+  const cssFiles = {}
+  const htmlParts = []
+  const originalTexts = []
   const parts = []
+  let currentVol = ''
   for (const entry of entries) {
     const f = files[entry.path]
     if (!f || f.dir) continue
     const html = decodeEpubHtml(await f.async('uint8array'))
+    const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)
+    const originalHtml = bodyMatch ? bodyMatch[1].trim() : ''
     const fileDir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : ''
     let body = html
     // 图片：<img src="..."> → ⟦IMG:文件名⟧，并把二进制读成 dataURL
@@ -734,7 +814,24 @@ async function parseEpub(file) {
     const text = stripHtml(body)
     if (!text && replacements.length === 0) continue
     const title = entry.title || findFirstHeading(html) || `第 ${parts.length + 1} 章`
+    const volName = ((entry.href && volByHref.get(entry.href)) || [])[0] || ''
+    if (volName && volName !== currentVol) {
+      parts.push(volumeMark(volName))
+      currentVol = volName
+    }
     parts.push(chapterMark(title) + '\n' + text)
+    originalTexts.push(text)
+    htmlParts.push(originalHtml)
+  }
+
+  // 原书 CSS：总量上限 1MB，避免大样式表撑爆 IndexedDB/备份
+  let cssBudget = 1000000
+  for (const path of Object.keys(files)) {
+    if (!/\.css$/i.test(path) || files[path].dir) continue
+    const css = await files[path].async('string')
+    if (css.length > cssBudget) continue
+    cssFiles[baseName(path)] = css
+    cssBudget -= css.length
   }
 
   return {
@@ -744,6 +841,9 @@ async function parseEpub(file) {
     raw: null,
     images,
     missingImages: [...new Set(missingImages)],
+    cssFiles,
+    htmlParts,
+    originalTexts,
     chapters: parts.length,
     suggestedTitle: file.name.replace(/\.epub$/i, ''),
   }
@@ -813,32 +913,48 @@ export function buildTextExport(title, content, format) {
   }
 }
 
-export async function buildEpubExport(title, content, images = {}, meta = {}) {
+export async function buildEpubExport(title, content, images = {}, meta = {}, extra = {}) {
   const volumes = splitStructure(content)
   const flatChapters = volumes.reduce((a, v) => a.concat(v.chapters || []), [])
+  const cssFiles = extra.cssFiles || {}
+  const htmlParts = extra.htmlParts || []
+  const originalTexts = extra.originalTexts || []
   const uid = Date.now()
   const zip = new JSZip()
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
   zip.folder('META-INF').file('container.xml', MIMETYPE)
   const oebps = zip.folder('OEBPS')
 
-  // 收集正文里实际用到的图片，写进 OEBPS/images/
+  // 图片：按正文标记一次性打包（原书 HTML 与生成正文共用同一批文件）
   const used = new Set()
   const usedList = []
-  const restoreImages = (text) =>
-    text.replace(IMG_TOKEN_RE, (full, name) => {
-      const dataUrl = images[name]
-      if (!dataUrl) return full
-      if (!used.has(name)) {
-        used.add(name)
-        usedList.push(name)
-      }
-      const base64 = dataUrl.split(',')[1] || ''
-      oebps.file(`images/${name}`, base64, { base64: true })
-      return `<img src="images/${escapeXml(name)}" alt="${escapeXml(name)}"/>`
-    })
+  const addImage = (name) => {
+    const dataUrl = images[name]
+    if (!dataUrl || used.has(name)) return
+    used.add(name)
+    usedList.push(name)
+    const base64 = dataUrl.split(',')[1] || ''
+    oebps.file(`images/${name}`, base64, { base64: true })
+  }
+  for (const m of content.matchAll(IMG_TOKEN_RE)) addImage(m[1])
+  const restoreImages = (text) => text.replace(IMG_TOKEN_RE, (full, name) => (
+    images[name] ? `<img src="images/${escapeXml(name)}" alt="${escapeXml(name)}"/>` : full
+  ))
+  const restoreOriginalHtml = (html) => String(html).replace(/<img\b([^>]*)>/gi, (m, attrs) => {
+    const src = (attrs.match(/\bsrc=["']([^"']+)["']/i) || [])[1]
+    if (!src) return m
+    const name = baseName(src)
+    return images[name] ? m.replace(/\bsrc=["'][^"']*["']/i, `src="images/${escapeXml(name)}"`) : m
+  })
 
-  // 每章生成一个 xhtml；章节列表按卷组织成嵌套目录
+  // 原书 CSS：按文件名写入 styles/，章节 head 里引用
+  const cssNames = []
+  for (const [name, css] of Object.entries(cssFiles)) {
+    oebps.file(`styles/${name}`, css)
+    cssNames.push(name)
+  }
+
+  // 每章生成一个 xhtml；未改动的章节沿用原书 HTML，改动过的用 Markdown 语义生成
   const chapterFiles = []
   const navTree = []
   let idx = 0
@@ -846,10 +962,16 @@ export async function buildEpubExport(title, content, images = {}, meta = {}) {
     const childNodes = []
     for (const ch of (vol.chapters || [])) {
       idx++
-      const body = restoreImages(ch.text)
+      const origin = idx - 1
+      const origText = originalTexts[origin]
+      const origHtml = htmlParts[origin]
+      const useOriginal = !!origHtml && !!origText && String(ch.text).trim() === String(origText).trim()
+      const body = useOriginal
+        ? restoreOriginalHtml(origHtml)
+        : markdownToHtml(restoreImages(ch.text))
       const href = `chapter${idx}.xhtml`
       const xhTitle = flatChapters.length === 1 ? title : ch.title
-      oebps.file(href, textToXhtml(xhTitle, body))
+      oebps.file(href, buildChapterXhtml(xhTitle, body, cssNames, !useOriginal))
       const item = { id: `ch${idx}`, href, title: ch.title || '正文' }
       chapterFiles.push(item)
       childNodes.push({ title: item.title, href })
@@ -862,11 +984,7 @@ export async function buildEpubExport(title, content, images = {}, meta = {}) {
   }
 
   // 封面图：若 meta.cover 指定且图片存在，确保被打包（即使正文未引用）
-  if (meta.cover && images[meta.cover] && !used.has(meta.cover)) {
-    usedList.push(meta.cover)
-    const base64 = images[meta.cover].split(',')[1] || ''
-    oebps.file(`images/${meta.cover}`, base64, { base64: true })
-  }
+  if (meta.cover && images[meta.cover] && !used.has(meta.cover)) addImage(meta.cover)
 
   oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, uid))
   oebps.file('nav.xhtml', makeNav(title, navTree))

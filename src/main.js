@@ -11,6 +11,7 @@ import {
   mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
 } from './formats.js'
 import { exportFile } from './export.js'
+import { Filesystem, Directory } from '@capacitor/filesystem'
 import * as goal from './goal.js'
 import './style.css'
 
@@ -39,6 +40,7 @@ const CM_ZH_PHRASES = {
 
 const els = {
   editor: $('#editor'),
+  tabbar: $('#tabbar'),
   title: $('#doc-title'),
   saveState: $('#save-state'),
   statChars: $('#stat-chars'),
@@ -78,6 +80,7 @@ const els = {
   btnFind: $('#btn-find'),
   fsBtnFind: $('#fs-btn-find'),
   statToc: $('#stat-toc'),
+  statProgress: $('#stat-progress'),
   statGoal: $('#stat-goal'),
   tocSheet: $('#toc-sheet'),
   tocMask: $('[data-role="toc-mask"]'),
@@ -104,6 +107,11 @@ const els = {
   btnBackupExport: $('#btn-backup-export'),
   btnBackupImport: $('#btn-backup-import'),
   backupStat: $('#backup-stat'),
+  diffSheet: $('#diff-sheet'),
+  diffMask: $('[data-role="diff-mask"]'),
+  diffView: $('#diff-view'),
+  diffSummary: $('#diff-summary'),
+  btnCloseDiff: $('#btn-close-diff'),
   restoreInput: $('#restore-input'),
   // 回收站
   btnTrash: $('#btn-trash'),
@@ -124,18 +132,26 @@ const els = {
   bookInfoPane: $('#book-info-pane'),
   bookMetaPane: $('#book-meta-pane'),
   imageList: $('#image-list'),
+  btnImageAdd: $('#btn-image-add'),
+  imageInput: $('#image-input'),
   readingStats: $('#reading-stats'),
   metaTitle: $('#meta-title'),
   metaAuthor: $('#meta-author'),
   metaDescription: $('#meta-description'),
   metaCover: $('#meta-cover'),
   btnMetaSave: $('#btn-meta-save'),
+  tabSnippets: $('#tab-snippets'),
+  bookSnippetsPane: $('#book-snippets-pane'),
+  snippetInput: $('#snippet-input'),
+  btnSnippetAdd: $('#btn-snippet-add'),
+  snippetList: $('#snippet-list'),
   // EPUB 合并
   btnMergeEpub: $('#btn-merge-epub'),
   mergeInput: $('#merge-input'),
 }
 
 const state = {
+  tabs: [],          // 多标签：每项保存一篇文档的独立状态
   currentId: null,
   currentFormat: 'txt',
   currentEncoding: 'auto', // 当前文档检测/使用的编码
@@ -149,6 +165,9 @@ const state = {
   currentMeta: { author: '', description: '', cover: '' }, // EPUB 元数据
   wordLog: {},        // 当前文档的单篇码字统计
   pendingWords: 0,    // 尚未落盘的单篇码字增量
+  cssFiles: null,     // 原书 CSS
+  htmlParts: null,    // 原书章节 HTML
+  originalTexts: null, // 导入时各章纯文本
   pendingImport: null, // 乱码文件的待导入数据：{ file, raw, suggestedTitle }，等待手动选编码
 }
 
@@ -266,6 +285,15 @@ function updateStats() {
   const lines = text.length === 0 ? 1 : text.split('\n').length
   els.statChars.textContent = `${chars} 字`
   els.statLines.textContent = `${lines} 行`
+  if (els.statProgress) {
+    const chapters = findStructure(text).filter((n) => n.type === 'ch')
+    const head = view.state.selection.main.head
+    let ci = -1
+    for (let i = 0; i < chapters.length; i++) if (chapters[i].pos <= head) ci = i
+    els.statProgress.textContent = chapters.length
+      ? `章 ${ci + 1}/${chapters.length} · ${Math.round(((ci + 1) / chapters.length) * 100)}%`
+      : '无章节'
+  }
 }
 
 function todayKey(d = new Date()) {
@@ -275,6 +303,8 @@ function todayKey(d = new Date()) {
 // 统计真实码字：只累计用户输入的正向新增字符（非空白），打开/恢复文档时不计
 function countWriting(update) {
   if (state.isLoading || !update.docChanged) return
+  // 只认用户真实输入：查找替换、备份恢复、结构写回、片段插入都不计码字
+  if (!update.transactions.some((tr) => tr.isUserEvent('input'))) return
   let added = 0
   update.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
     const s = inserted.toString()
@@ -328,6 +358,9 @@ async function saveCurrent(silent = false) {
     images: state.currentImages,
     meta: state.currentMeta,
     wordLog,
+    cssFiles: state.cssFiles,
+    htmlParts: state.htmlParts,
+    originalTexts: state.originalTexts,
   })
   state.wordLog = wordLog
   state.pendingWords = 0
@@ -335,17 +368,128 @@ async function saveCurrent(silent = false) {
   els.saveState.textContent = '已保存'
   els.saveState.classList.remove('dirty')
   els.statSaved.textContent = '已保存'
+  const tab = state.tabs.find((t) => t.id === state.currentId)
+  if (tab) { tab.title = title; tab.dirty = false }
+  renderTabBar()
   if (!silent) toast('已保存')
   renderDocList()
 }
 
-async function openDoc(id) {
-  state.isLoading = true
-  const doc = await db.getDoc(id)
-  if (!doc) {
-    state.isLoading = false
-    return
+function tabFields() {
+  return {
+    title: els.title.value,
+    format: state.currentFormat,
+    encoding: state.currentEncoding,
+    raw: state.currentRaw,
+    images: state.currentImages,
+    meta: state.currentMeta,
+    wordLog: state.wordLog,
+    pendingWords: state.pendingWords,
+    cssFiles: state.cssFiles,
+    htmlParts: state.htmlParts,
+    originalTexts: state.originalTexts,
+    dirty: state.dirty,
+    saveTimer: state.saveTimer,
+    lastBackupAt: state.lastBackupAt,
+    lastBackupText: state.lastBackupText,
+    editorState: view.state,
   }
+}
+
+function captureActiveTab() {
+  const tab = state.tabs.find((t) => t.id === state.currentId)
+  if (tab) Object.assign(tab, tabFields())
+}
+
+function renderTabBar() {
+  if (!els.tabbar) return
+  els.tabbar.innerHTML = ''
+  for (const tab of state.tabs) {
+    const el = document.createElement('div')
+    el.className = 'editor-tab' + (tab.id === state.currentId ? ' active' : '')
+    const title = document.createElement('span')
+    title.className = 'editor-tab-title'
+    title.textContent = tab.title || '无标题'
+    const close = document.createElement('button')
+    close.className = 'editor-tab-close'
+    close.textContent = '✕'
+    close.title = '关闭标签'
+    close.dataset.id = String(tab.id)
+    el.append(title, close)
+    el.addEventListener('click', () => activateTab(tab.id))
+    els.tabbar.appendChild(el)
+  }
+  const add = document.createElement('button')
+  add.className = 'editor-tab-add'
+  add.textContent = '＋'
+  add.title = '新建标签'
+  add.addEventListener('click', newDoc)
+  els.tabbar.appendChild(add)
+  els.tabbar.querySelectorAll('.editor-tab-close').forEach((btn) => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); closeTab(Number(btn.dataset.id)) })
+  })
+}
+
+// 把某个标签的状态装回编辑器（含 CodeMirror 撤销栈与光标位置）
+async function activateTab(id) {
+  id = Number(id)
+  if (id === state.currentId) return
+  await saveCurrent(true)
+  captureActiveTab()
+  const tab = state.tabs.find((t) => t.id === id)
+  if (!tab) return
+  state.currentId = tab.id
+  state.currentFormat = tab.format || 'txt'
+  state.currentEncoding = tab.encoding || 'auto'
+  state.currentRaw = tab.raw || null
+  state.currentImages = tab.images || null
+  state.currentMeta = tab.meta || { author: '', description: '', cover: '' }
+  state.wordLog = tab.wordLog || {}
+  state.pendingWords = tab.pendingWords || 0
+  state.cssFiles = tab.cssFiles || null
+  state.htmlParts = tab.htmlParts || null
+  state.originalTexts = tab.originalTexts || null
+  state.lastBackupAt = tab.lastBackupAt || Date.now()
+  state.lastBackupText = tab.lastBackupText || tab.editorState?.doc.toString() || ''
+  state.isLoading = true
+  view.setState(tab.editorState)
+  state.isLoading = false
+  state.dirty = !!tab.dirty
+  els.title.value = tab.title || ''
+  els.statFormat.textContent = formatLabel(state.currentFormat)
+  updateEncodingButton()
+  updateTocButton()
+  els.saveState.textContent = state.dirty ? '编辑中…' : '已保存'
+  els.saveState.classList.toggle('dirty', state.dirty)
+  els.statSaved.textContent = state.dirty ? '未保存' : '已保存'
+  updateStats()
+  updateGoalUI()
+  renderTabBar()
+  renderDocList()
+}
+
+async function closeTab(id) {
+  id = Number(id)
+  const idx = state.tabs.findIndex((t) => t.id === id)
+  if (idx < 0) return
+  if (id === state.currentId) {
+    await saveCurrent(true)
+    captureActiveTab()
+    state.tabs.splice(idx, 1)
+    if (state.tabs.length) {
+      await activateTab(state.tabs[Math.max(0, idx - 1)].id)
+    } else {
+      const docs = await db.listDocs()
+      if (docs.length) await openDoc(docs[0].id, { newTab: true })
+      else await newDoc()
+    }
+  } else {
+    state.tabs.splice(idx, 1)
+    renderTabBar()
+  }
+}
+
+function loadTabState(doc) {
   state.currentId = doc.id
   state.currentFormat = doc.format || 'txt'
   state.currentEncoding = doc.encoding || 'auto'
@@ -354,10 +498,30 @@ async function openDoc(id) {
   state.currentMeta = doc.meta || { author: '', description: '', cover: '' }
   state.wordLog = doc.wordLog || {}
   state.pendingWords = 0
+  state.cssFiles = doc.cssFiles || null
+  state.htmlParts = doc.htmlParts || null
+  state.originalTexts = doc.originalTexts || null
   state.lastBackupText = doc.content || ''
   state.lastBackupAt = Date.now()
   els.title.value = doc.title || ''
   setContent(doc.content || '')
+}
+
+// opts.newTab=true 时另开标签；否则若已打开则激活原标签
+async function openDoc(id, opts = {}) {
+  id = Number(id)
+  if (!opts.newTab) {
+    const existing = state.tabs.find((t) => t.id === id)
+    if (existing) { await activateTab(id); return }
+  }
+  await saveCurrent(true)
+  captureActiveTab()
+  if (state.tabs.length >= 8 && state.tabs[0].id !== state.currentId) state.tabs.shift()
+  const doc = await db.getDoc(id)
+  if (!doc) return
+  state.isLoading = true
+  loadTabState(doc)
+  state.tabs.push({ id: doc.id, ...tabFields() })
   els.statFormat.textContent = formatLabel(state.currentFormat)
   updateEncodingButton()
   updateTocButton()
@@ -367,14 +531,16 @@ async function openDoc(id) {
   els.saveState.classList.remove('dirty')
   els.statSaved.textContent = '已保存'
   updateStats()
+  updateGoalUI()
+  renderTabBar()
+  renderDocList()
   closeDrawer()
 }
 
 async function newDoc() {
   await saveCurrent(true)
   const doc = await db.createDoc({ title: '无标题文档', content: '', format: 'txt' })
-  state.currentFormat = 'txt'
-  await openDoc(doc.id)
+  await openDoc(doc.id, { newTab: true })
   renderDocList()
   toast('已新建文档')
 }
@@ -415,11 +581,16 @@ async function renderDocList() {
       const id = Number(btn.dataset.id)
       if (!confirm('删除这篇文档？可在「回收站」找回（保留 30 天）。')) return
       await db.moveToTrash(id)
+      const ti = state.tabs.findIndex((t) => t.id === id)
+      if (ti >= 0) state.tabs.splice(ti, 1)
       if (state.currentId === id) {
-        const rest = await db.listDocs()
-        if (rest.length) await openDoc(rest[0].id)
-        else await newDoc()
-      }
+        if (state.tabs.length) await activateTab(state.tabs[Math.max(0, ti - 1)].id)
+        else {
+          const rest = await db.listDocs()
+          if (rest.length) await openDoc(rest[0].id, { newTab: true })
+          else await newDoc()
+        }
+      } else renderTabBar()
       renderDocList()
       toast('已移入回收站')
     })
@@ -442,8 +613,11 @@ async function commitImport(parsed) {
     encoding: parsed.encoding || 'auto',
     raw: parsed.raw || null,
     images: parsed.images || null,
+    cssFiles: parsed.cssFiles || null,
+    htmlParts: parsed.htmlParts || null,
+    originalTexts: parsed.originalTexts || null,
   })
-  await openDoc(doc.id)
+  await openDoc(doc.id, { newTab: true })
   renderDocList()
   const encName = parsed.encoding ? encodingLabel(parsed.encoding) : ''
   const extra = parsed.format === 'epub'
@@ -497,7 +671,11 @@ async function doExport() {
   let built
   if (state.currentFormat === 'epub') {
     toast('正在生成 EPUB…')
-    built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {})
+    built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {}, {
+      cssFiles: state.cssFiles || {},
+      htmlParts: state.htmlParts || [],
+      originalTexts: state.originalTexts || [],
+    })
   } else {
     built = buildTextExport(title, content, state.currentFormat)
   }
@@ -635,6 +813,62 @@ function fmtBackupTime(ts) {
   })
 }
 
+function lineDiff(oldText, newText) {
+  const A = String(oldText || '').split('\n')
+  const B = String(newText || '').split('\n')
+  let pre = 0
+  while (pre < A.length && pre < B.length && A[pre] === B[pre]) pre++
+  let suf = 0
+  while (suf < A.length - pre && suf < B.length - pre && A[A.length - 1 - suf] === B[B.length - 1 - suf]) suf++
+  const a = A.slice(pre, A.length - suf)
+  const b = B.slice(pre, B.length - suf)
+  if (!a.length && !b.length) return [{ type: 'ctx', text: '（无变化）' }]
+  if (a.length * b.length > 640000) {
+    return [
+      { type: 'ctx', text: `前 ${pre} 行相同，后 ${suf} 行相同` },
+      { type: 'del', text: `备份中段 ${a.length} 行` },
+      { type: 'add', text: `当前中段 ${b.length} 行（内容过长，未逐行对比）` },
+    ]
+  }
+  const dp = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+    }
+  }
+  const out = []
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      out.push({ type: 'ctx', text: a[i] }); i++; j++; continue
+    }
+    const down = i < a.length ? dp[i + 1][j] : -1
+    const right = j < b.length ? dp[i][j + 1] : -1
+    if (right >= down) { out.push({ type: 'add', text: b[j] }); j++ }
+    else { out.push({ type: 'del', text: a[i] }); i++ }
+  }
+  return out
+}
+
+async function openDiffSheet(id) {
+  const backup = await db.getBackup(Number(id))
+  const cur = await db.getDoc(state.currentId)
+  if (!backup || !cur) { toast('未找到该备份'); return }
+  const rows = lineDiff(backup.content, cur.content)
+  const adds = rows.filter((r) => r.type === 'add').length
+  const dels = rows.filter((r) => r.type === 'del').length
+  els.diffSummary.textContent = `备份 ${fmtBackupTime(backup.createdAt)} → 当前正文 · +${adds} 行 / −${dels} 行`
+  els.diffView.innerHTML = rows.map((r) => `<div class="diff-line ${r.type}">${r.type === 'add' ? '+' : r.type === 'del' ? '−' : ' '} ${escapeHtml(r.text || '')}</div>`).join('')
+  els.diffSheet.classList.add('open')
+  els.diffMask.classList.add('show')
+  els.diffSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeDiffSheet() {
+  els.diffSheet.classList.remove('open')
+  els.diffMask.classList.remove('show')
+  els.diffSheet.setAttribute('aria-hidden', 'true')
+}
+
 async function renderBackupList() {
   els.backupList.innerHTML = ''
   if (!state.currentId) {
@@ -655,10 +889,16 @@ async function renderBackupList() {
         <div class="backup-item-time">${fmtBackupTime(b.createdAt)}</div>
         <div class="backup-item-preview">${escapeHtml(preview)}</div>
       </div>
-      <button class="backup-item-restore" data-id="${b.id}">恢复</button>
+      <div class="backup-item-ops">
+        <button class="backup-item-diff" data-id="${b.id}">对比</button>
+        <button class="backup-item-restore" data-id="${b.id}">恢复</button>
+      </div>
     `
     els.backupList.appendChild(item)
   }
+  els.backupList.querySelectorAll('.backup-item-diff').forEach((btn) => {
+    btn.addEventListener('click', () => openDiffSheet(btn.dataset.id))
+  })
   els.backupList.querySelectorAll('.backup-item-restore').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = Number(btn.dataset.id)
@@ -675,6 +915,9 @@ async function renderBackupList() {
       state.currentEncoding = backup.encoding || 'auto'
       state.currentRaw = backup.raw || null
       state.currentImages = backup.images || null
+      state.cssFiles = backup.cssFiles || null
+      state.htmlParts = backup.htmlParts || null
+      state.originalTexts = backup.originalTexts || null
       els.statFormat.textContent = formatLabel(state.currentFormat)
       updateEncodingButton()
       updateTocButton()
@@ -817,8 +1060,9 @@ async function doBackupImport(file) {
     toast(`已恢复 ${r.docs} 篇 · 版本 ${r.backups} 份`)
     // 重新应用设置并重载编辑器
     applyStoredSettings()
+    state.tabs = []
     const docs = await db.listDocs()
-    if (docs.length) await openDoc(docs[0].id)
+    if (docs.length) await openDoc(docs[0].id, { newTab: true })
     else await newDoc()
     renderDocList()
     renderBackupStat()
@@ -1238,6 +1482,70 @@ function addVolume() {
 
 /* ---------- Tab: 图片管理 ---------- */
 
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function addImageFromFile(file) {
+  if (!file || !/^image\//i.test(file.type)) { toast('请选择图片文件'); return }
+  if (!state.currentId) { toast('请先打开一本书'); return }
+  toast('正在处理图片…')
+  try {
+    const dataUrl = await fileToDataUrl(file)
+    const optimized = await new Promise((resolve) => {
+      const img = new Image()
+      img.onload = () => {
+        const max = 1280
+        let w = img.naturalWidth || img.width
+        let h = img.naturalHeight || img.height
+        if (!w || !h) return resolve(dataUrl)
+        if (Math.max(w, h) > max) {
+          const s = max / Math.max(w, h)
+          w = Math.round(w * s)
+          h = Math.round(h * s)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h)
+        resolve(file.type === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82))
+      }
+      img.onerror = () => resolve(dataUrl)
+      img.src = dataUrl
+    })
+    const images = { ...(state.currentImages || {}) }
+    const base = safeImageName(file.name || '图片')
+    let name = base
+    let n = 2
+    while (images[name]) name = `${base}_${n++}`
+    images[name] = optimized
+    state.currentImages = images
+    const pos = view.state.selection.main.head
+    const mark = `⟦IMG:${name}⟧`
+    state.isLoading = true
+    view.dispatch({
+      changes: { from: pos, insert: `\n${mark}\n` },
+      selection: { anchor: pos + mark.length + 2 },
+      scrollIntoView: true,
+    })
+    state.isLoading = false
+    state.dirty = true
+    saveCurrent(true)
+    renderImageList()
+    updateStats()
+    toast(`已添加图片 ${name}（最长边 1280 压缩）`)
+  } catch (err) {
+    console.error(err)
+    toast('添加图片失败')
+  }
+  if (els.imageInput) els.imageInput.value = ''
+}
+
 function renderImageList() {
   if (!els.imageList) return
   const content = getContent()
@@ -1262,10 +1570,12 @@ function renderImageList() {
     const usedCount = tokens.filter((t) => t === name).length
     const row = document.createElement('div')
     row.className = 'image-item'
+    row.dataset.name = name
     const thumb = dataUrl
       ? `<img class="image-thumb" src="${dataUrl}" alt="${escapeHtml(name)}" />`
       : '<div class="image-thumb image-missing">缺</div>'
     row.innerHTML = `
+      <span class="outline-drag image-drag" data-name="${escapeHtml(name)}" title="拖动排序">⠿</span>
       ${thumb}
       <div class="image-meta">
         <input class="image-name" data-name="${escapeHtml(name)}" value="${escapeHtml(name)}" aria-label="图片名" />
@@ -1285,6 +1595,92 @@ function renderImageList() {
   })
   els.imageList.querySelectorAll('[data-act="img-del"]').forEach((btn) => {
     btn.addEventListener('click', () => deleteImage(btn.dataset.name))
+  })
+  bindImageDrag()
+}
+
+function moveImageMark(sourceName, targetName, after) {
+  const text = getContent()
+  const re = /⟦IMG:([^⟧]+)⟧/g
+  const count = Array.from(text.matchAll(re)).filter((m) => m[1] === sourceName).length
+  if (!count || sourceName === targetName) return
+  let out = text.replace(re, (m, name) => (name === sourceName ? '' : m))
+  const marks = Array(count).fill(`⟦IMG:${sourceName}⟧`).join('')
+  const targetRe = /⟦IMG:([^⟧]+)⟧/g
+  let found = null, m
+  while ((m = targetRe.exec(out))) {
+    if (m[1] === targetName) {
+      found = m
+      if (!after) break
+    }
+  }
+  if (found) {
+    const at = after ? found.index + found[0].length : found.index
+    out = out.slice(0, at) + marks + out.slice(at)
+  } else {
+    out = out.trimEnd() + '\n\n' + marks
+  }
+  state.isLoading = true
+  setContent(out.replace(/\n{3,}/g, '\n\n'))
+  state.isLoading = false
+  state.dirty = true
+  saveCurrent(true)
+  renderImageList()
+  updateStats()
+  toast('图片顺序已更新')
+}
+
+// 图片行拖拽：与大纲共用 pointer 思路，改动只落在 ⟦IMG⟧ 标记上
+function bindImageDrag() {
+  let drag = null
+  let ghost = null
+  const rows = () => Array.from(els.imageList.querySelectorAll('.image-item'))
+  const clear = () => rows().forEach((r) => r.classList.remove('drop-before', 'drop-after'))
+  els.imageList.querySelectorAll('.image-drag').forEach((handle) => {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return
+      e.preventDefault(); e.stopPropagation()
+      drag = { name: handle.dataset.name, startX: e.clientX, startY: e.clientY, pointerId: e.pointerId, active: false, target: null }
+      try { handle.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+    })
+    handle.addEventListener('pointermove', (e) => {
+      if (!drag || drag.pointerId !== e.pointerId) return
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return
+        drag.active = true
+        const source = handle.closest('.image-item')
+        if (!source) return
+        ghost = source.cloneNode(true)
+        ghost.classList.add('drag-ghost')
+        ghost.querySelectorAll('input,button').forEach((n) => n.remove())
+        document.body.appendChild(ghost)
+        source.classList.add('dragging')
+      }
+      e.preventDefault()
+      ghost.style.left = `${e.clientX + 12}px`
+      ghost.style.top = `${e.clientY + 12}px`
+      clear()
+      const over = document.elementFromPoint(e.clientX, e.clientY)
+      const target = over && over.closest ? over.closest('.image-item') : null
+      if (!target || !els.imageList.contains(target) || target.classList.contains('dragging')) {
+        drag.target = null
+        return
+      }
+      const rect = target.getBoundingClientRect()
+      drag.target = { name: target.dataset.name, after: e.clientY > rect.top + rect.height / 2 }
+      target.classList.add(drag.target.after ? 'drop-after' : 'drop-before')
+    })
+    const finish = (e) => {
+      if (!drag || drag.pointerId !== e.pointerId) return
+      const d = drag
+      drag = null
+      clear()
+      if (ghost) { ghost.remove(); ghost = null }
+      rows().forEach((r) => r.classList.remove('dragging'))
+      if (d.active && d.target) moveImageMark(d.name, d.target.name, d.target.after)
+    }
+    handle.addEventListener('pointerup', finish)
+    handle.addEventListener('pointercancel', finish)
   })
 }
 
@@ -1385,10 +1781,63 @@ function saveMeta() {
   toast('元数据已保存')
 }
 
+/* ---------- 文本片段（本机 localStorage） ---------- */
+const SNIPPET_KEY = 'wzgf-snippets'
+
+function loadSnippets() {
+  try {
+    const v = JSON.parse(localStorage.getItem(SNIPPET_KEY) || '[]')
+    return Array.isArray(v) ? v.filter((s) => typeof s === 'string' && s.trim()) : []
+  } catch {
+    return []
+  }
+}
+
+function renderSnippets() {
+  if (!els.snippetList) return
+  const list = loadSnippets()
+  els.snippetList.innerHTML = list.length
+    ? list.map((s, i) => `<div class="snippet-row"><span class="snippet-text">${escapeHtml(s)}</span><div class="outline-ops"><button class="outline-op" data-act="insert" data-i="${i}" title="插入光标处">↳</button><button class="outline-op outline-del" data-act="del" data-i="${i}" title="删除">✕</button></div></div>`).join('')
+    : '<div class="empty-hint">还没有片段，在上方输入后点「＋添加」。</div>'
+  els.snippetList.querySelectorAll('.outline-op').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.i)
+      const current = loadSnippets()
+      if (btn.dataset.act === 'insert' && current[i]) {
+        const pos = view.state.selection.main.head
+        view.dispatch({
+          changes: { from: pos, insert: current[i] },
+          selection: { anchor: pos + current[i].length },
+          scrollIntoView: true,
+        })
+        view.focus()
+        closeTocSheet()
+      } else if (btn.dataset.act === 'del') {
+        current.splice(i, 1)
+        localStorage.setItem(SNIPPET_KEY, JSON.stringify(current))
+        renderSnippets()
+        toast('片段已删除')
+      }
+    })
+  })
+}
+
+function addSnippet() {
+  const text = (els.snippetInput.value || '').trim()
+  if (!text) return
+  const list = loadSnippets()
+  if (list.includes(text)) { toast('已有相同片段'); return }
+  list.push(text)
+  localStorage.setItem(SNIPPET_KEY, JSON.stringify(list))
+  els.snippetInput.value = ''
+  renderSnippets()
+  toast('片段已添加')
+}
+
 /* ---------- Tab 切换与面板 ---------- */
 
 function switchBookTab(tab) {
-  const map = { outline: els.tabOutline, images: els.tabImages, info: els.tabInfo, meta: els.tabMeta }
+  const map = { outline: els.tabOutline, images: els.tabImages, info: els.tabInfo, meta: els.tabMeta, snippets: els.tabSnippets }
   for (const [k, btn] of Object.entries(map)) {
     if (btn) btn.classList.toggle('active', k === tab)
   }
@@ -1396,6 +1845,7 @@ function switchBookTab(tab) {
   if (els.bookImagesPane) els.bookImagesPane.hidden = tab !== 'images'
   if (els.bookInfoPane) els.bookInfoPane.hidden = tab !== 'info'
   if (els.bookMetaPane) els.bookMetaPane.hidden = tab !== 'meta'
+  if (els.bookSnippetsPane) els.bookSnippetsPane.hidden = tab !== 'snippets'
   refreshBookPane()
 }
 
@@ -1403,10 +1853,12 @@ function refreshBookPane() {
   // 按当前激活的 Tab 刷新，避免数据不同步
   const active = els.tabImages?.classList.contains('active') ? 'images'
     : els.tabInfo?.classList.contains('active') ? 'info'
-    : els.tabMeta?.classList.contains('active') ? 'meta' : 'outline'
+    : els.tabMeta?.classList.contains('active') ? 'meta'
+    : els.tabSnippets?.classList.contains('active') ? 'snippets' : 'outline'
   if (active === 'images') renderImageList()
   else if (active === 'info') renderReadingStats()
   else if (active === 'meta') renderMetaForm()
+  else if (active === 'snippets') renderSnippets()
   else renderToc()
 }
 
@@ -1534,6 +1986,28 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 1800)
 }
 
+async function openExternalFile(payload) {
+  if (!payload) return
+  const path = payload.path || payload.uri
+  if (!path) return
+  const name = payload.name || String(path).split('/').pop() || 'incoming.epub'
+  try {
+    const { data } = await Filesystem.readFile({ path, directory: Directory.Cache })
+    let bytes
+    if (typeof data === 'string') {
+      const bin = atob(data)
+      bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    } else {
+      bytes = data instanceof Uint8Array ? data : new Uint8Array(data)
+    }
+    await handleFile(new File([bytes], name))
+  } catch (err) {
+    console.error(err)
+    toast('打开外部文件失败')
+  }
+}
+
 function bindEvents() {
   els.title.addEventListener('input', () => markDirty())
   els.btnNew.addEventListener('click', newDoc)
@@ -1585,9 +2059,11 @@ function bindEvents() {
     if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
     if (document.body.classList.contains('fullscreen')) exitFullscreen()
   })
-  els.btnBackups.addEventListener('click', () => { closeDrawer(); switchBackupTab('version'); els.backupSheet.classList.add('open'); els.backupMask.classList.add('show'); els.backupSheet.setAttribute('aria-hidden', 'false') })
+  els.btnBackups.addEventListener('click', () => { switchBackupTab('version'); openBackupSheet() })
   els.btnCloseBackup.addEventListener('click', closeBackupSheet)
   els.backupMask.addEventListener('click', closeBackupSheet)
+  if (els.btnCloseDiff) els.btnCloseDiff.addEventListener('click', closeDiffSheet)
+  if (els.diffMask) els.diffMask.addEventListener('click', closeDiffSheet)
   els.tabVersion.addEventListener('click', () => switchBackupTab('version'))
   els.tabLibrary.addEventListener('click', () => switchBackupTab('library'))
   els.btnBackupExport.addEventListener('click', doBackupExport)
@@ -1618,8 +2094,15 @@ function bindEvents() {
     if (els.btnOutlineAddVol) els.btnOutlineAddVol.addEventListener('click', addVolume)
     if (els.tabOutline) els.tabOutline.addEventListener('click', () => switchBookTab('outline'))
     if (els.tabImages) els.tabImages.addEventListener('click', () => switchBookTab('images'))
+    if (els.btnImageAdd) els.btnImageAdd.addEventListener('click', () => els.imageInput && els.imageInput.click())
+    if (els.imageInput) els.imageInput.addEventListener('change', () => addImageFromFile(els.imageInput.files && els.imageInput.files[0]))
     if (els.tabInfo) els.tabInfo.addEventListener('click', () => switchBookTab('info'))
     if (els.tabMeta) els.tabMeta.addEventListener('click', () => switchBookTab('meta'))
+    if (els.tabSnippets) els.tabSnippets.addEventListener('click', () => switchBookTab('snippets'))
+    if (els.btnSnippetAdd) els.btnSnippetAdd.addEventListener('click', addSnippet)
+    if (els.snippetInput) els.snippetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addSnippet() }
+    })
     if (els.btnMetaSave) els.btnMetaSave.addEventListener('click', saveMeta)
   }
   // 码字目标
@@ -1632,6 +2115,14 @@ function bindEvents() {
       if (e.key === 'Enter') { e.preventDefault(); saveGoalTarget() }
     })
   }
+  // Android「用其他应用打开」：原生把文件复制进缓存后发 fileOpened 事件
+  window.addEventListener('fileOpened', (e) => {
+    let payload = e.detail
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload) } catch { return }
+    }
+    openExternalFile(payload)
+  })
   window.addEventListener('beforeunload', (e) => {
     if (state.dirty) {
       e.preventDefault()

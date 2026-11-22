@@ -56,6 +56,9 @@ export async function createDoc(data) {
     images: data.images || null, // EPUB 内嵌图片（文件名 → dataURL）
     meta: data.meta || { author: '', description: '', cover: '' }, // EPUB 元数据
     wordLog: data.wordLog || {}, // 单篇码字统计（'YYYY-MM-DD' → 字数），随整库备份走
+    cssFiles: data.cssFiles || null,   // 原书 CSS（文件名 → 文本）
+    htmlParts: data.htmlParts || null, // 原书章节 HTML 片段（按章节顺序）
+    originalTexts: data.originalTexts || null, // 导入时的纯文本，用于判断是否改动
     createdAt: now,
     updatedAt: now,
   })
@@ -162,6 +165,10 @@ export async function backupDoc(doc) {
     encoding: doc.encoding || 'auto',
     raw: doc.raw || null,
     images: doc.images || null,
+    wordLog: doc.wordLog || {},
+    cssFiles: doc.cssFiles || null,
+    htmlParts: doc.htmlParts || null,
+    originalTexts: doc.originalTexts || null,
     createdAt: Date.now(),
   })
   // 超出上限则删除最旧的

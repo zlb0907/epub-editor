@@ -115,6 +115,15 @@ body {
   transform: scale(0.96);
 }
 
+.tabbar { display: flex; align-items: stretch; gap: 4px; height: 34px; flex: 0 0 34px; padding: 4px 8px 0; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--bg-elev); scrollbar-width: none; }
+.tabbar::-webkit-scrollbar { display: none; }
+.editor-tab { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; max-width: 140px; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-bottom-color: transparent; border-radius: 8px 8px 0 0; background: var(--bg); color: var(--fg-muted); font-size: 12px; cursor: pointer; }
+.editor-tab.active { border-color: var(--accent); color: var(--accent); background: var(--bg); }
+.editor-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-tab-close { appearance: none; border: none; background: transparent; color: inherit; font-size: 11px; padding: 0 2px; cursor: pointer; }
+.editor-tab-add { flex: 0 0 auto; appearance: none; border: 1px dashed var(--border); background: transparent; color: var(--fg-muted); border-radius: 6px; font-size: 13px; width: 28px; cursor: pointer; }
+.editor-tab-add:hover { border-color: var(--accent); color: var(--accent); }
+
 .docbar {
   height: var(--docbar-h);
   flex: 0 0 var(--docbar-h);
@@ -225,6 +234,7 @@ body {
 
 /* ===== 全屏编辑模式 ===== */
 body.fullscreen .topbar,
+body.fullscreen .tabbar,
 body.fullscreen .docbar,
 body.fullscreen .statusbar {
   display: none;
@@ -479,6 +489,24 @@ body.fullscreen .fs-toolbar {
   text-overflow: ellipsis;
 }
 
+.backup-item-ops { display: flex; gap: 6px; flex: 0 0 auto; }
+.backup-item-diff {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.backup-item-diff:hover { border-color: var(--accent); color: var(--accent); }
+.diff-view { max-height: 66vh; overflow: auto; padding: 4px 12px 16px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.55; }
+.diff-line { white-space: pre-wrap; word-break: break-all; padding: 1px 6px; border-radius: 3px; }
+.diff-line.add { background: color-mix(in srgb, #16a34a 18%, transparent); color: #16a34a; }
+.diff-line.del { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.diff-line.ctx { color: var(--fg-muted); }
+
 .backup-item-restore {
   appearance: none;
   flex: 0 0 auto;
@@ -596,6 +624,7 @@ body.fullscreen .fs-toolbar {
 }
 
 /* ===== 状态栏可点按钮（章节目录 / 码字） ===== */
+.stat-progress { font-size: 11px; color: var(--fg-muted); white-space: nowrap; }
 .stat-btn {
   appearance: none;
   border: 1px solid var(--border);
@@ -988,7 +1017,8 @@ body.fullscreen .fs-toolbar {
 .drag-ghost { position: fixed; z-index: 9999; pointer-events: none; max-width: 80vw; background: var(--bg-elev); border: 1px solid var(--accent); border-radius: 9px; padding: 6px 10px; box-shadow: var(--shadow); opacity: 0.92; font-size: 13px; }
 
 .image-list { max-height: 62vh; }
-.image-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 9px; }
+.image-add-row { padding: 0 12px 8px; }
+.image-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 9px; }
 .image-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: var(--bg-elev); flex: 0 0 auto; }
 .image-missing { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--fg-muted); border: 1px dashed var(--border); }
 .image-meta { flex: 1; min-width: 0; }
@@ -997,6 +1027,12 @@ body.fullscreen .fs-toolbar {
 .image-sub { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
 .image-unused { color: var(--danger); }
 .image-missing-banner { margin-bottom: 8px; padding: 9px 10px; border-radius: 8px; background: color-mix(in srgb, var(--danger) 12%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); font-size: 12px; line-height: 1.5; }
+.snippet-add-row { display: flex; gap: 8px; padding: 0 12px 8px; }
+.snippet-add-row input { flex: 1; min-width: 0; appearance: none; border: 1px solid var(--border); background: var(--bg-elev); color: var(--fg); font-size: 13px; padding: 8px 10px; border-radius: 8px; font-family: inherit; }
+.snippet-add-row input:focus { outline: none; border-color: var(--accent); }
+.snippet-list { padding: 0 12px 12px; }
+.snippet-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev); }
+.snippet-text { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .reading-stats { padding: 8px 16px 20px; }
 .stat-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
