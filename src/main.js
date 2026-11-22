@@ -8,7 +8,7 @@ import * as db from './db.js'
 import {
   parseFile, buildTextExport, buildEpubExport, formatLabel, decodeWithEncoding,
   encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
-  mergeEpubs, findStructure, splitStructure, joinStructure, readingStats,
+  mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
 } from './formats.js'
 import { exportFile } from './export.js'
 import * as goal from './goal.js'
@@ -95,6 +95,7 @@ const els = {
   goalWritten: $('#goal-written'),
   goalWeek: $('#goal-week'),
   goalRing: $('#goal-ring'),
+  goalDocList: $('#goal-doc-list'),
   // 备份 Tabs + 整库
   tabVersion: $('#tab-version'),
   tabLibrary: $('#tab-library'),
@@ -146,6 +147,8 @@ const state = {
   lastBackupText: '', // 上次备份时的正文，用于判断是否有实质变化
   currentImages: null, // EPUB 内嵌图片（文件名 → dataURL）
   currentMeta: { author: '', description: '', cover: '' }, // EPUB 元数据
+  wordLog: {},        // 当前文档的单篇码字统计
+  pendingWords: 0,    // 尚未落盘的单篇码字增量
   pendingImport: null, // 乱码文件的待导入数据：{ file, raw, suggestedTitle }，等待手动选编码
 }
 
@@ -265,6 +268,10 @@ function updateStats() {
   els.statLines.textContent = `${lines} 行`
 }
 
+function todayKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 // 统计真实码字：只累计用户输入的正向新增字符（非空白），打开/恢复文档时不计
 function countWriting(update) {
   if (state.isLoading || !update.docChanged) return
@@ -275,6 +282,7 @@ function countWriting(update) {
   })
   if (added > 0) {
     goal.addWords(added)
+    state.pendingWords += added
     updateGoalUI()
   }
 }
@@ -306,6 +314,11 @@ async function saveCurrent(silent = false) {
       state.lastBackupText = old.content
     }
   }
+  let wordLog = state.wordLog
+  if (state.pendingWords > 0) {
+    const k = todayKey()
+    wordLog = { ...wordLog, [k]: (wordLog[k] || 0) + state.pendingWords }
+  }
   await db.updateDoc(state.currentId, {
     title,
     content,
@@ -314,7 +327,10 @@ async function saveCurrent(silent = false) {
     raw: state.currentRaw,
     images: state.currentImages,
     meta: state.currentMeta,
+    wordLog,
   })
+  state.wordLog = wordLog
+  state.pendingWords = 0
   state.dirty = false
   els.saveState.textContent = '已保存'
   els.saveState.classList.remove('dirty')
@@ -336,6 +352,8 @@ async function openDoc(id) {
   state.currentRaw = doc.raw || null
   state.currentImages = doc.images || null
   state.currentMeta = doc.meta || { author: '', description: '', cover: '' }
+  state.wordLog = doc.wordLog || {}
+  state.pendingWords = 0
   state.lastBackupText = doc.content || ''
   state.lastBackupAt = Date.now()
   els.title.value = doc.title || ''
@@ -431,7 +449,15 @@ async function commitImport(parsed) {
   const extra = parsed.format === 'epub'
     ? ` · ${parsed.chapters || 1} 章${parsed.images && Object.keys(parsed.images).length ? ' · 含图片' : ''}`
     : ''
-  toast(`已导入 ${formatLabel(parsed.format)}${encName ? ' · ' + encName : ''}${extra}`)
+  const missing = new Set(parsed.missingImages || [])
+  if (parsed.format === 'epub') {
+    const tokens = Array.from(String(parsed.content || '').matchAll(/⟦IMG:([^⟧]+)⟧/g)).map((m) => m[1])
+    for (const name of tokens) if (!parsed.images || !parsed.images[name]) missing.add(name)
+  }
+  const missingText = missing.size
+    ? ` · 图片缺失 ${missing.size} 张（${[...missing].slice(0, 2).join('、')}${missing.size > 2 ? '…' : ''}）`
+    : ''
+  toast(`已导入 ${formatLabel(parsed.format)}${encName ? ' · ' + encName : ''}${extra}${missingText}`)
 }
 
 async function handleFile(file) {
@@ -1007,7 +1033,9 @@ function renderToc() {
     if (!vol.implicit && vol.title) {
       const vrow = document.createElement('div')
       vrow.className = 'outline-vol'
+      vrow.dataset.vi = String(vi)
       vrow.innerHTML = `
+        <span class="outline-drag" data-drag="vol" data-vi="${vi}" title="拖动排序">⠿</span>
         <span class="vol-badge">卷</span>
         <input class="outline-title vol-title" data-vi="${vi}" value="${escapeHtml(vol.title)}" aria-label="卷名" />
         <div class="outline-ops">
@@ -1021,8 +1049,11 @@ function renderToc() {
     ;(vol.chapters || []).forEach((ch, ci) => {
       const row = document.createElement('div')
       row.className = 'outline-item' + (vol.implicit ? '' : ' outline-child')
+      row.dataset.vi = String(vi)
+      row.dataset.ci = String(ci)
       const wordInfo = stats.volumeList[vi]?.chapters?.[ci]?.chars || 0
       row.innerHTML = `
+        <span class="outline-drag" data-drag="ch" data-vi="${vi}" data-ci="${ci}" title="拖动排序">⠿</span>
         <span class="outline-index">${ci + 1}</span>
         <input class="outline-title" data-vi="${vi}" data-ci="${ci}" value="${escapeHtml(ch.title || '正文')}" aria-label="章节标题" />
         <span class="outline-words">${wordInfo}字</span>
@@ -1037,6 +1068,86 @@ function renderToc() {
     })
   })
   bindOutlineEvents()
+  bindOutlineDrag()
+}
+
+// 手机端可用的拖拽排序：pointer events + 专用把手，不依赖 HTML5 拖放
+function bindOutlineDrag() {
+  let drag = null
+  let ghost = null
+  const rows = () => Array.from(els.tocList.querySelectorAll('.outline-vol, .outline-item'))
+  const clearMarks = () => rows().forEach((r) => r.classList.remove('drop-before', 'drop-after'))
+
+  els.tocList.querySelectorAll('.outline-drag').forEach((handle) => {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0) return
+      e.preventDefault()
+      e.stopPropagation()
+      const type = handle.dataset.drag
+      drag = {
+        type,
+        vi: Number(handle.dataset.vi),
+        ci: type === 'ch' ? Number(handle.dataset.ci) : -1,
+        startX: e.clientX,
+        startY: e.clientY,
+        pointerId: e.pointerId,
+        active: false,
+        target: null,
+      }
+      try { handle.setPointerCapture(e.pointerId) } catch { /* 某些浏览器不支持 */ }
+    })
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!drag || drag.pointerId !== e.pointerId) return
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return
+        drag.active = true
+        const source = handle.closest('.outline-vol, .outline-item')
+        if (!source) return
+        ghost = source.cloneNode(true)
+        ghost.classList.add('drag-ghost')
+        ghost.querySelectorAll('input,button').forEach((n) => n.remove())
+        document.body.appendChild(ghost)
+        source.classList.add('dragging')
+      }
+      e.preventDefault()
+      ghost.style.left = `${e.clientX + 12}px`
+      ghost.style.top = `${e.clientY + 12}px`
+      clearMarks()
+      const over = document.elementFromPoint(e.clientX, e.clientY)
+      const target = over && over.closest ? over.closest('.outline-vol, .outline-item') : null
+      if (!target || !els.tocList.contains(target) || target.classList.contains('dragging')) {
+        drag.target = null
+        return
+      }
+      const rect = target.getBoundingClientRect()
+      drag.target = {
+        vi: Number(target.dataset.vi),
+        ci: target.dataset.ci !== undefined ? Number(target.dataset.ci) : -1,
+        type: target.classList.contains('outline-vol') ? 'vol' : 'ch',
+        after: e.clientY > rect.top + rect.height / 2,
+      }
+      target.classList.add(drag.target.after ? 'drop-after' : 'drop-before')
+    })
+
+    const finish = (e) => {
+      if (!drag || drag.pointerId !== e.pointerId) return
+      const d = drag
+      drag = null
+      clearMarks()
+      if (ghost) { ghost.remove(); ghost = null }
+      rows().forEach((r) => r.classList.remove('dragging'))
+      if (!d.active || !d.target) return
+      const volumes = reorderOutline(
+        splitStructure(getContent()),
+        { type: d.type, vi: d.vi, ci: d.ci },
+        d.target
+      )
+      writeStructure(volumes, d.type === 'vol' ? '卷已重排' : '章节已重排')
+    }
+    handle.addEventListener('pointerup', finish)
+    handle.addEventListener('pointercancel', finish)
+  })
 }
 
 function bindOutlineEvents() {
@@ -1138,6 +1249,13 @@ function renderImageList() {
   if (!allNames.length) {
     els.imageList.innerHTML = '<div class="empty-hint">这本书还没有图片。导入带图的 EPUB 会出现在这里。</div>'
     return
+  }
+  const missingNames = [...new Set(tokens.filter((n) => !imgs[n]))]
+  if (missingNames.length) {
+    const banner = document.createElement('div')
+    banner.className = 'image-missing-banner'
+    banner.textContent = `⚠ 正文引用了 ${missingNames.length} 张缺失图片：${missingNames.slice(0, 6).join('、')}${missingNames.length > 6 ? '…' : ''}。导出时这些位置会留空。`
+    els.imageList.appendChild(banner)
   }
   for (const name of allNames) {
     const dataUrl = imgs[name]
@@ -1339,11 +1457,30 @@ function renderGoalWeek(week) {
     .join('')
 }
 
+async function renderGoalDocs() {
+  if (!els.goalDocList) return
+  const docs = await db.listDocs()
+  const day = todayKey()
+  const rows = docs.map((d) => {
+    const log = d.wordLog || {}
+    return {
+      title: d.title || '无标题文档',
+      today: log[day] || 0,
+      total: Object.values(log).reduce((a, b) => a + (Number(b) || 0), 0),
+    }
+  }).filter((r) => r.today > 0 || r.total > 0)
+    .sort((a, b) => b.today - a.today || b.total - a.total)
+  els.goalDocList.innerHTML = rows.length
+    ? rows.slice(0, 20).map((r) => `<div class="goal-doc-row"><span class="goal-doc-name">${escapeHtml(r.title)}</span><span class="goal-doc-num">今日 ${r.today}</span><span class="goal-doc-num">累计 ${r.total}</span></div>`).join('')
+    : '<div class="empty-hint">还没有单篇码字记录，开始写作后会自动统计。</div>'
+}
+
 function openGoalSheet() {
   if (document.body.classList.contains('fullscreen')) exitFullscreen()
   const snap = goal.getGoalSnapshot()
   els.goalInput.value = String(snap.target)
   updateGoalUI()
+  renderGoalDocs()
   els.goalSheet.classList.add('open')
   els.goalMask.classList.add('show')
   els.goalSheet.setAttribute('aria-hidden', 'false')

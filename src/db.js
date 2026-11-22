@@ -55,6 +55,7 @@ export async function createDoc(data) {
     raw: data.raw || null,
     images: data.images || null, // EPUB 内嵌图片（文件名 → dataURL）
     meta: data.meta || { author: '', description: '', cover: '' }, // EPUB 元数据
+    wordLog: data.wordLog || {}, // 单篇码字统计（'YYYY-MM-DD' → 字数），随整库备份走
     createdAt: now,
     updatedAt: now,
   })

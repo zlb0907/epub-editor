@@ -360,6 +360,29 @@ export function joinStructure(volumes) {
 }
 
 // 阅读统计：总字数（非空白字符）、按章/卷字数、预计分钟数（中文约 400 字/分钟）
+// 大纲拖拽后的重排：src/target 均为 { type:'vol'|'ch', vi, ci?, after? }
+// 返回新的卷数组，调用方用 joinStructure 写回正文
+export function reorderOutline(volumes, src, target) {
+  const next = volumes.map((v) => ({ ...v, chapters: [...(v.chapters || [])] }))
+  if (!target || (src.type === 'vol' && (target.type !== 'vol' || src.vi === target.vi))) return next
+  if (src.type === 'vol') {
+    if (!next[src.vi] || !next[target.vi]) return next
+    const [moved] = next.splice(src.vi, 1)
+    let insert = target.vi + (target.after ? 1 : 0)
+    if (insert > src.vi) insert--
+    next.splice(insert, 0, moved)
+    return next
+  }
+  const from = next[src.vi]
+  if (!from || !from.chapters[src.ci] || !next[target.vi]) return next
+  const [moved] = from.chapters.splice(src.ci, 1)
+  const to = next[target.vi]
+  let insert = target.type === 'vol' ? to.chapters.length : target.ci + (target.after ? 1 : 0)
+  if (target.type === 'ch' && target.vi === src.vi && target.ci > src.ci) insert--
+  to.chapters.splice(Math.max(0, Math.min(insert, to.chapters.length)), 0, moved)
+  return next
+}
+
 export function readingStats(text) {
   const volumes = splitStructure(text)
   const count = (s) => (s || '').replace(/\s/g, '').length
@@ -447,8 +470,7 @@ function baseName(path) {
   return n
 }
 
-function makeOpf(title, chapters, imageNames = [], meta = {}) {
-  const uid = Date.now()
+function makeOpf(title, chapters, imageNames = [], meta = {}, uid = Date.now()) {
   const hasCover = !!meta.cover && imageNames.includes(meta.cover)
   const manifest = [
     '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
@@ -477,8 +499,7 @@ ${spine}
 </package>`
 }
 
-function makeNcx(title, navTree) {
-  const uid = Date.now()
+function makeNcx(title, navTree, uid = Date.now()) {
   let order = 0
   const renderNodes = (nodes, indent = '    ') =>
     nodes
@@ -504,6 +525,65 @@ ${indent}</navPoint>`
 ${nav}
   </navMap>
 </ncx>`
+}
+
+// EPUB 3.0：nav.xhtml 作为主目录，同时保留 NCX 供老阅读器使用
+function makeNav(title, navTree) {
+  const render = (nodes) =>
+    nodes
+      .map((node) => {
+        const label = escapeXml(node.title || '正文')
+        const link = node.href
+          ? `<a href="${escapeXml(node.href)}">${label}</a>`
+          : `<span>${label}</span>`
+        const children = node.children && node.children.length
+          ? `<ol>${render(node.children)}</ol>`
+          : ''
+        return `<li>${link}${children}</li>`
+      })
+      .join('\n')
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
+<head><title>${escapeXml(title)}</title><meta charset="utf-8"/></head>
+<body>
+<nav epub:type="toc" id="toc"><h1>${escapeXml(title)}</h1><ol>
+${render(navTree)}
+</ol></nav>
+</body>
+</html>`
+}
+
+function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid = Date.now()) {
+  const hasCover = !!meta.cover && imageNames.includes(meta.cover)
+  const modified = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+  const manifest = [
+    '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+    '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
+    ...chapters.map((c) => `    <item id="${c.id}" href="${c.href}" media-type="application/xhtml+xml"/>`),
+    ...imageNames.map((n, i) =>
+      `    <item id="img${i}" href="images/${escapeXml(n)}" media-type="${guessImageMime(n)}"${hasCover && n === meta.cover ? ' properties="cover-image"' : ''}/>`
+    ),
+  ].join('\n')
+  const spine = chapters.map((c) => `    <itemref idref="${c.id}"/>`).join('\n')
+  const creator = meta.author ? `    <dc:creator>${escapeXml(meta.author)}</dc:creator>\n` : ''
+  const desc = meta.description ? `    <dc:description>${escapeXml(meta.description)}</dc:description>\n` : ''
+  const coverMeta = hasCover ? '    <meta name="cover" content="img' + imageNames.indexOf(meta.cover) + '"/>\n' : ''
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dcterms="http://purl.org/dc/terms/" version="3.0" unique-identifier="BookId" xml:lang="zh-CN">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>${escapeXml(title)}</dc:title>
+${creator}${desc}    <dc:language>zh-CN</dc:language>
+    <dc:identifier id="BookId">urn:uuid:${uid}</dc:identifier>
+    <meta property="dcterms:modified">${modified}</meta>
+${coverMeta}  </metadata>
+  <manifest>
+${manifest}
+  </manifest>
+  <spine toc="ncx">
+${spine}
+  </spine>
+</package>`
 }
 
 // 正文（已把图片占位换成 <img> 标签）转 xhtml 段落；保护 img 标签不被转义
@@ -617,6 +697,7 @@ async function parseEpub(file) {
 
   // 5. 逐章提取：图片转 base64 存入 images，正文用标记拼装
   const images = {}
+  const missingImages = []
   const parts = []
   for (const entry of entries) {
     const f = files[entry.path]
@@ -633,7 +714,10 @@ async function parseEpub(file) {
       if (!src || /^(data:|http:|https:)/i.test(src)) continue
       const imgPath = resolveZipPath(fileDir, src)
       const imgFile = files[imgPath]
-      if (!imgFile || imgFile.dir) continue
+      if (!imgFile || imgFile.dir) {
+        missingImages.push(baseName(src))
+        continue
+      }
       const name = baseName(imgPath)
       let dataUrl
       if (images[name]) {
@@ -659,6 +743,7 @@ async function parseEpub(file) {
     encoding: null,
     raw: null,
     images,
+    missingImages: [...new Set(missingImages)],
     chapters: parts.length,
     suggestedTitle: file.name.replace(/\.epub$/i, ''),
   }
@@ -731,6 +816,7 @@ export function buildTextExport(title, content, format) {
 export async function buildEpubExport(title, content, images = {}, meta = {}) {
   const volumes = splitStructure(content)
   const flatChapters = volumes.reduce((a, v) => a.concat(v.chapters || []), [])
+  const uid = Date.now()
   const zip = new JSZip()
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
   zip.folder('META-INF').file('container.xml', MIMETYPE)
@@ -782,8 +868,9 @@ export async function buildEpubExport(title, content, images = {}, meta = {}) {
     oebps.file(`images/${meta.cover}`, base64, { base64: true })
   }
 
-  oebps.file('content.opf', makeOpf(title, chapterFiles, usedList, meta))
-  oebps.file('toc.ncx', makeNcx(title, navTree))
+  oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, uid))
+  oebps.file('nav.xhtml', makeNav(title, navTree))
+  oebps.file('toc.ncx', makeNcx(title, navTree, uid))
   const blob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/epub+zip',
