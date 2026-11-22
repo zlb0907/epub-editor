@@ -122,7 +122,7 @@
         <div id="toc-list" class="encoding-list outline-list"></div>
       </div>
       <div id="book-images-pane" hidden>
-        <div class="encoding-hint">可添加本地图片（自动压缩），拖动 ⠿ 调整正文中的图片顺序，✕ 删除。</div>
+        <div class="encoding-hint">正文内直接显示图片，点图可放大。＋添加、↻ 从相册替换、拖动 ⠿ 调整顺序、✕ 删除。</div>
         <div class="image-add-row">
           <button id="btn-image-add" class="drawer-head-btn">＋添加图片（从本机选择）</button>
           <input id="image-input" type="file" accept="image/*" hidden />
@@ -139,7 +139,10 @@
           <label>作者<input id="meta-author" type="text" placeholder="作者" /></label>
           <label>简介<textarea id="meta-description" rows="3" placeholder="内容简介"></textarea></label>
           <label>封面
-            <select id="meta-cover"><option value="">不设置封面</option></select>
+            <div class="cover-row">
+              <select id="meta-cover"><option value="">不设置封面</option></select>
+              <button id="btn-cover-add" class="drawer-head-btn" title="从相册选图并设为封面">从相册选</button>
+            </div>
           </label>
           <button id="btn-meta-save" class="library-btn primary">保存元数据</button>
         </div>
@@ -213,6 +216,19 @@
 
     <input id="file-input" type="file" accept=".txt,.md,.markdown,.epub,text/plain,text/markdown" hidden />
     <input id="merge-input" type="file" accept=".epub" multiple hidden />
+
+    <div id="image-viewer" class="viewer-mask" hidden>
+      <div class="viewer-box">
+        <img id="viewer-img" alt="图片预览" />
+        <div id="viewer-missing" class="viewer-missing" hidden>这张图的数据已丢失，可点「替换图片」从相册重新选一张。</div>
+        <div id="viewer-name" class="viewer-name"></div>
+        <div class="viewer-actions">
+          <button id="viewer-replace" class="library-btn primary">替换图片</button>
+          <button id="viewer-delete" class="library-btn">删除</button>
+          <button id="viewer-close" class="library-btn">关闭</button>
+        </div>
+      </div>
+    </div>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>

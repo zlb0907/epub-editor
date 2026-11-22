@@ -960,6 +960,25 @@ body.fullscreen .cm-gutters {
 .image-sub { font-size: 11px; color: var(--fg-muted); margin-top: 2px; }
 .image-unused { color: var(--danger); }
 .image-missing-banner { margin-bottom: 8px; padding: 9px 10px; border-radius: 8px; background: color-mix(in srgb, var(--danger) 12%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); font-size: 12px; line-height: 1.5; }
+.image-thumb[data-img-thumb] { cursor: zoom-in; }
+.cover-row { display: flex; gap: 8px; align-items: stretch; }
+.cover-row select { flex: 1; min-width: 0; }
+.cover-row .drawer-head-btn { white-space: nowrap; }
+
+/* 正文内图片（V1.12）：底层仍是 ⟦IMG:名字⟧ 文本，这里只负责画出来 */
+.cm-inline-image { display: block; width: 100%; margin: 8px 0; cursor: zoom-in; }
+.cm-inline-image img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
+.cm-inline-image.is-missing { color: var(--danger); font-size: 12px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--danger) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 8%, transparent); }
+
+.viewer-mask { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.88); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.viewer-mask[hidden] { display: none; }
+.viewer-box { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.viewer-box img { display: block; max-width: 100%; max-height: 68vh; object-fit: contain; border-radius: 10px; background: #fff; }
+.viewer-missing { padding: 20px; border: 1px dashed #888; border-radius: 10px; color: #ddd; font-size: 13px; text-align: center; line-height: 1.6; }
+.viewer-missing[hidden], .viewer-box img[hidden] { display: none; }
+.viewer-name { color: #ccc; font-size: 12px; word-break: break-all; text-align: center; }
+.viewer-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.viewer-actions .library-btn { min-width: 88px; }
 .snippet-add-row { display: flex; gap: 8px; padding: 0 12px 8px; }
 .snippet-add-row input { flex: 1; min-width: 0; appearance: none; border: 1px solid var(--border); background: var(--bg-elev); color: var(--fg); font-size: 13px; padding: 8px 10px; border-radius: 8px; font-family: inherit; }
 .snippet-add-row input:focus { outline: none; border-color: var(--accent); }

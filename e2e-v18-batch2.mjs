@@ -71,8 +71,11 @@ async function main() {
   const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#image-input' })
   await send('DOM.setFileInputFiles', { files: [PNG], nodeId })
   await sleep(1800)
-  const content = await evalJs("document.querySelector('.cm-content').textContent")
-  check('N2 添加图片插入标记', content.includes('⟦IMG:_e2e_add.png⟧'), content.slice(0, 200))
+  // V1.12 起标记在编辑区被图片组件替代，改验组件与落盘正文
+  const imgNames = await evalJs("[...document.querySelectorAll('.cm-inline-image')].map(e=>e.dataset.imgName)")
+  check('N2 添加图片在正文渲染', imgNames.includes('_e2e_add.png'), imgNames.join(','))
+  const savedText = await evalJs(`new Promise(res=>{const r=indexedDB.open('wenzigongfang');r.onsuccess=()=>{const g=r.result.transaction('docs').objectStore('docs').getAll();g.onsuccess=()=>res(g.result[0]?.content||'')}})`)
+  check('N2 落盘正文仍是 IMG 标记', savedText.includes('⟦IMG:_e2e_add.png⟧'), savedText.slice(0, 200))
   const imgRows = await evalJs("document.querySelectorAll('#image-list .image-item').length")
   check('N2 图片面板出现新图', imgRows >= 2, String(imgRows))
   const imgHandles = await evalJs("document.querySelectorAll('#image-list .image-drag').length")

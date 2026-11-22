@@ -1,5 +1,6 @@
 import { EditorView, basicSetup } from 'codemirror'
-import { EditorState, Compartment } from '@codemirror/state'
+import { EditorState, Compartment, RangeSetBuilder, StateEffect } from '@codemirror/state'
+import { Decoration, ViewPlugin, WidgetType } from '@codemirror/view'
 import { markdown } from '@codemirror/lang-markdown'
 import { keymap } from '@codemirror/view'
 import { indentWithTab } from '@codemirror/commands'
@@ -149,6 +150,14 @@ const els = {
   imageList: $('#image-list'),
   btnImageAdd: $('#btn-image-add'),
   imageInput: $('#image-input'),
+  btnCoverAdd: $('#btn-cover-add'),
+  viewerMask: $('#image-viewer'),
+  viewerImg: $('#viewer-img'),
+  viewerMissing: $('#viewer-missing'),
+  viewerName: $('#viewer-name'),
+  viewerReplace: $('#viewer-replace'),
+  viewerDelete: $('#viewer-delete'),
+  viewerClose: $('#viewer-close'),
   readingStats: $('#reading-stats'),
   metaTitle: $('#meta-title'),
   metaAuthor: $('#meta-author'),
@@ -226,6 +235,75 @@ function changeFontSize(delta) {
   toast(`字号 ${fontSize}`)
 }
 
+/* ---------- 正文内图片预览（V1.12）----------
+   ⟦IMG:名字⟧ 在文档里仍是普通文本，只用组件画成图片；搜索/复制/导出/备份格式不变。
+   只扫描可视区域，长书不卡；图片增删改时通过 imageRefresh 强制重画。 */
+const imageRefresh = StateEffect.define()
+let imageRev = 0
+
+function bumpImageRev() {
+  imageRev++
+  if (view) view.dispatch({ effects: imageRefresh.of(null) })
+}
+
+class ImageWidget extends WidgetType {
+  constructor(name, dataUrl) {
+    super()
+    this.name = name
+    this.dataUrl = dataUrl
+  }
+  eq(other) { return other.name === this.name && other.dataUrl === this.dataUrl }
+  toDOM() {
+    const wrap = document.createElement('span')
+    wrap.className = 'cm-inline-image' + (this.dataUrl ? '' : ' is-missing')
+    wrap.dataset.imgName = this.name
+    if (this.dataUrl) {
+      const img = document.createElement('img')
+      img.src = this.dataUrl
+      img.alt = this.name
+      img.loading = 'lazy'
+      wrap.appendChild(img)
+    } else {
+      wrap.textContent = `缺图 ${this.name}（点击补图）`
+    }
+    wrap.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      openImageViewer(this.name)
+    })
+    return wrap
+  }
+}
+
+function buildImageDecorations(editorView) {
+  const builder = new RangeSetBuilder()
+  const imgs = state.currentImages || {}
+  const re = /⟦IMG:([^⟧]+)⟧/g
+  for (const range of editorView.visibleRanges) {
+    const text = editorView.state.sliceDoc(range.from, range.to)
+    re.lastIndex = 0
+    let m
+    while ((m = re.exec(text))) {
+      const from = range.from + m.index
+      builder.add(from, from + m[0].length,
+        Decoration.replace({ widget: new ImageWidget(m[1], imgs[m[1]]) }))
+    }
+  }
+  return builder.finish()
+}
+
+const imagePreviewPlugin = ViewPlugin.fromClass(class {
+  constructor(editorView) { this.decorations = buildImageDecorations(editorView) }
+  update(u) {
+    if (u.docChanged || u.viewportChanged ||
+        u.transactions.some((t) => t.effects.some((e) => e.is(imageRefresh)))) {
+      this.decorations = buildImageDecorations(u.view)
+    }
+  }
+}, {
+  decorations: (plugin) => plugin.decorations,
+})
+
 function createTheme() {
   return EditorView.theme(
     {
@@ -264,6 +342,7 @@ function initEditor() {
         keymap.of(searchKeymap),
         search({ top: true }),
         highlightSelectionMatches(),
+        imagePreviewPlugin,
         markdown(),
         themeCompartment.of(theme),
         fontSizeCompartment.of(fontTheme(fontSize)),
@@ -1497,9 +1576,38 @@ function fileToDataUrl(file) {
   })
 }
 
-async function addImageFromFile(file) {
-  if (!file || !/^image\//i.test(file.type)) { toast('请选择图片文件'); return }
+let imagePickMode = null // null | { type: 'add' } | { type: 'replace', name } | { type: 'cover' }
+let viewerName = null
+
+function pickImage(mode) {
   if (!state.currentId) { toast('请先打开一本书'); return }
+  imagePickMode = mode
+  if (els.imageInput) { els.imageInput.value = ''; els.imageInput.click() }
+}
+
+function openImageViewer(name) {
+  if (!name || !els.viewerMask) return
+  viewerName = name
+  const url = (state.currentImages || {})[name]
+  els.viewerImg.src = url || ''
+  els.viewerImg.hidden = !url
+  els.viewerMissing.hidden = !!url
+  els.viewerName.textContent = name
+  els.viewerMask.hidden = false
+}
+
+function closeImageViewer() {
+  if (!els.viewerMask) return
+  els.viewerMask.hidden = true
+  if (els.viewerImg) els.viewerImg.src = ''
+  viewerName = null
+}
+
+async function addImageFromFile(file) {
+  if (!file || !/^image\//i.test(file.type)) { toast('请选择图片文件'); imagePickMode = null; return }
+  if (!state.currentId) { toast('请先打开一本书'); imagePickMode = null; return }
+  const mode = imagePickMode || { type: 'add' }
+  imagePickMode = null
   toast('正在处理图片…')
   try {
     const dataUrl = await fileToDataUrl(file)
@@ -1525,26 +1633,47 @@ async function addImageFromFile(file) {
       img.src = dataUrl
     })
     const images = { ...(state.currentImages || {}) }
-    const base = safeImageName(file.name || '图片')
-    let name = base
-    let n = 2
-    while (images[name]) name = `${base}_${n++}`
-    images[name] = optimized
+    let name
+    if (mode.type === 'replace' && images[mode.name]) {
+      name = mode.name // 写回原文件名 → 正文所有引用一起替换
+      images[name] = optimized
+    } else {
+      const base = safeImageName(file.name || '图片')
+      name = base
+      let n = 2
+      while (images[name]) name = `${base}_${n++}`
+      images[name] = optimized
+    }
     state.currentImages = images
-    const pos = view.state.selection.main.head
-    const mark = `⟦IMG:${name}⟧`
-    state.isLoading = true
-    view.dispatch({
-      changes: { from: pos, insert: `\n${mark}\n` },
-      selection: { anchor: pos + mark.length + 2 },
-      scrollIntoView: true,
-    })
-    state.isLoading = false
+
+    if (mode.type === 'add') {
+      const pos = view.state.selection.main.head
+      const mark = `⟦IMG:${name}⟧`
+      state.isLoading = true
+      view.dispatch({
+        changes: { from: pos, insert: `\n${mark}\n` },
+        selection: { anchor: pos + mark.length + 2 },
+        scrollIntoView: true,
+      })
+      state.isLoading = false
+    } else if (mode.type === 'cover') {
+      state.currentMeta = { ...(state.currentMeta || {}), cover: name }
+      renderMetaForm()
+    }
+
     state.dirty = true
+    bumpImageRev()
     saveCurrent(true)
     renderImageList()
     updateStats()
-    toast(`已添加图片 ${name}（最长边 1280 压缩）`)
+    if (mode.type === 'replace') {
+      toast(`已替换图片 ${name}`)
+      closeImageViewer()
+    } else if (mode.type === 'cover') {
+      toast(`封面已设为 ${name}`)
+    } else {
+      toast(`已添加图片 ${name}（最长边 1280 压缩）`)
+    }
   } catch (err) {
     console.error(err)
     toast('添加图片失败')
@@ -1578,8 +1707,8 @@ function renderImageList() {
     row.className = 'image-item'
     row.dataset.name = name
     const thumb = dataUrl
-      ? `<img class="image-thumb" src="${dataUrl}" alt="${escapeHtml(name)}" />`
-      : '<div class="image-thumb image-missing">缺</div>'
+      ? `<img class="image-thumb" data-img-thumb="${escapeHtml(name)}" src="${dataUrl}" alt="${escapeHtml(name)}" />`
+      : `<div class="image-thumb image-missing" data-img-thumb="${escapeHtml(name)}">缺</div>`
     row.innerHTML = `
       <span class="outline-drag image-drag" data-name="${escapeHtml(name)}" title="拖动排序">⠿</span>
       ${thumb}
@@ -1588,16 +1717,23 @@ function renderImageList() {
         <div class="image-sub">${usedCount ? `正文引用 ${usedCount} 处` : '<span class="image-unused">未被引用</span>'}${dataUrl ? '' : ' · 数据缺失'}</div>
       </div>
       <div class="outline-ops">
+        <button class="outline-op" data-act="img-replace" data-name="${escapeHtml(name)}" title="从相册替换图片">↻</button>
         <button class="outline-op outline-del" data-act="img-del" data-name="${escapeHtml(name)}" title="删除图片">✕</button>
       </div>
     `
     els.imageList.appendChild(row)
   }
+  els.imageList.querySelectorAll('[data-img-thumb]').forEach((el) => {
+    el.addEventListener('click', () => openImageViewer(el.dataset.imgThumb))
+  })
   els.imageList.querySelectorAll('.image-name').forEach((input) => {
     input.addEventListener('change', () => {
       renameImage(input.dataset.name, input.value.trim())
     })
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur() } })
+  })
+  els.imageList.querySelectorAll('[data-act="img-replace"]').forEach((btn) => {
+    btn.addEventListener('click', () => pickImage({ type: 'replace', name: btn.dataset.name }))
   })
   els.imageList.querySelectorAll('[data-act="img-del"]').forEach((btn) => {
     btn.addEventListener('click', () => deleteImage(btn.dataset.name))
@@ -1710,6 +1846,7 @@ function renameImage(oldName, newNameRaw) {
     state.currentImages = next
   }
   state.dirty = true
+  bumpImageRev()
   saveCurrent(true)
   renderImageList()
   toast('图片已重命名')
@@ -1728,6 +1865,7 @@ function deleteImage(name) {
     state.currentImages = next
   }
   state.dirty = true
+  bumpImageRev()
   saveCurrent(true)
   renderImageList()
   updateStats()
@@ -2102,8 +2240,26 @@ function bindEvents() {
     if (els.btnOutlineAddVol) els.btnOutlineAddVol.addEventListener('click', addVolume)
     if (els.tabOutline) els.tabOutline.addEventListener('click', () => switchBookTab('outline'))
     if (els.tabImages) els.tabImages.addEventListener('click', () => switchBookTab('images'))
-    if (els.btnImageAdd) els.btnImageAdd.addEventListener('click', () => els.imageInput && els.imageInput.click())
+    if (els.btnImageAdd) els.btnImageAdd.addEventListener('click', () => pickImage({ type: 'add' }))
+    if (els.btnCoverAdd) els.btnCoverAdd.addEventListener('click', () => pickImage({ type: 'cover' }))
     if (els.imageInput) els.imageInput.addEventListener('change', () => addImageFromFile(els.imageInput.files && els.imageInput.files[0]))
+    if (els.viewerReplace) els.viewerReplace.addEventListener('click', () => {
+      if (viewerName) pickImage({ type: 'replace', name: viewerName })
+    })
+    if (els.viewerDelete) els.viewerDelete.addEventListener('click', () => {
+      const name = viewerName
+      closeImageViewer()
+      if (name) deleteImage(name)
+    })
+    if (els.viewerClose) els.viewerClose.addEventListener('click', closeImageViewer)
+    if (els.viewerMask) els.viewerMask.addEventListener('click', (e) => {
+      if (e.target === els.viewerMask) closeImageViewer()
+    })
+    if (els.metaCover) els.metaCover.addEventListener('change', () => {
+      state.currentMeta = { ...(state.currentMeta || {}), cover: els.metaCover.value }
+      state.dirty = true
+      saveCurrent(true)
+    })
     if (els.tabInfo) els.tabInfo.addEventListener('click', () => switchBookTab('info'))
     if (els.tabMeta) els.tabMeta.addEventListener('click', () => switchBookTab('meta'))
     if (els.tabSnippets) els.tabSnippets.addEventListener('click', () => switchBookTab('snippets'))

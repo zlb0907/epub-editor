@@ -1,1 +1,1 @@
-{"code":3,"name":"1.11.0","notes":"安全加固：正式签名 + 启动完整性校验 + JS 混淆。从旧 debug 版升级需先卸载旧版，本地书库不会清空。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"69f4836ec19f0a57504af7f94670d048c9814da391708bf6dc709d2feb4380f5","fallback_url":"","min_android":22,"force":true}
+{"code":4,"name":"1.12.0","notes":"正文内直接看图片，点开放大；可从相册替换图片、选封面；缺图可补。同签名覆盖安装不清空书库。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"eb5c1ec3210455f559b9eacdc8efbbe59526b4be9371979452affaeead1d751c","fallback_url":"","min_android":22,"force":true}
