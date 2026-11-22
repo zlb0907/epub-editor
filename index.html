@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>文字工坊</title>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">文</span>
+        <span class="brand-name">文字工坊</span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-new" class="icon-btn" title="新建">＋</button>
+        <button id="btn-open" class="icon-btn" title="打开文件">打开</button>
+        <button id="btn-save" class="icon-btn" title="另存为">保存</button>
+        <button id="btn-export" class="icon-btn" title="导出">导出</button>
+        <button id="btn-find" class="icon-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
+        <button id="btn-theme" class="icon-btn" title="夜间模式">🌙</button>
+        <button id="btn-fullscreen" class="icon-btn" title="全屏编辑" aria-label="全屏编辑">⛶</button>
+        <button id="btn-docs" class="icon-btn" title="文档列表">☰</button>
+      </div>
+    </header>
+
+    <div class="docbar">
+      <input id="doc-title" class="doc-title" type="text" placeholder="无标题文档" aria-label="文档标题" />
+      <div class="font-ctrl" role="group" aria-label="字号调节">
+        <button id="btn-font-minus" class="font-btn" title="缩小字号" aria-label="缩小字号">A−</button>
+        <span id="font-size-value" class="font-size-value" title="当前字号">16</span>
+        <button id="btn-font-plus" class="font-btn" title="放大字号" aria-label="放大字号">A＋</button>
+      </div>
+      <button id="btn-encoding" class="encoding-btn" title="切换文本编码" aria-label="切换文本编码">自动</button>
+      <span id="save-state" class="save-state">就绪</span>
+    </div>
+
+    <main class="editor-wrap">
+      <div id="editor"></div>
+      <!-- 全屏编辑时的悬浮工具条 -->
+      <div id="fs-toolbar" class="fs-toolbar" aria-hidden="true">
+        <button id="fs-btn-minus" class="fs-btn" title="缩小字号" aria-label="缩小字号">A−</button>
+        <span id="fs-font-size" class="fs-font-size">16</span>
+        <button id="fs-btn-plus" class="fs-btn" title="放大字号" aria-label="放大字号">A＋</button>
+        <button id="fs-btn-find" class="fs-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
+        <span class="fs-sep"></span>
+        <button id="fs-btn-exit" class="fs-btn fs-exit" title="退出全屏（Esc）" aria-label="退出全屏">⛶ 退出</button>
+      </div>
+    </main>
+
+    <footer class="statusbar">
+      <span id="stat-chars">0 字</span>
+      <span id="stat-lines">1 行</span>
+      <span id="stat-format">TXT</span>
+      <button id="stat-toc" class="stat-btn" title="章节目录">目录</button>
+      <button id="stat-goal" class="stat-btn goal-stat" title="码字目标">码字</button>
+      <span id="stat-saved">未保存</span>
+    </footer>
+
+    <aside id="drawer" class="drawer" aria-hidden="true">
+      <div class="drawer-head">
+        <span>我的文档</span>
+        <button id="btn-merge-epub" class="drawer-head-btn" title="合并多本 EPUB">合并</button>
+        <button id="btn-backups" class="drawer-head-btn" title="版本备份与整库备份">备份</button>
+        <button id="btn-trash" class="drawer-head-btn" title="回收站">回收站</button>
+        <button id="btn-close-drawer" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div id="doc-list" class="doc-list"></div>
+    </aside>
+    <div id="drawer-mask" class="drawer-mask"></div>
+
+    <div id="encoding-mask" class="drawer-mask" data-role="encoding-mask"></div>
+    <aside id="encoding-sheet" class="encoding-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>文本编码</span>
+        <button id="btn-close-encoding" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="encoding-hint">打开后若是乱码，可手动切换编码重试。</div>
+      <div id="encoding-list" class="encoding-list"></div>
+    </aside>
+
+    <div id="backup-mask" class="drawer-mask" data-role="backup-mask"></div>
+    <aside id="backup-sheet" class="encoding-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>备份与恢复</span>
+        <button id="btn-close-backup" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="backup-tabs">
+        <button id="tab-version" class="backup-tab active" data-tab="version">单篇版本</button>
+        <button id="tab-library" class="backup-tab" data-tab="library">整库备份</button>
+      </div>
+      <div id="backup-version-pane">
+        <div class="encoding-hint">每次改动前会自动留一份旧版本（每篇最近 5 份），点「恢复」即可找回。</div>
+        <div id="backup-list" class="encoding-list"></div>
+      </div>
+      <div id="backup-library-pane" hidden>
+        <div class="encoding-hint">把全部文档、版本、图片一次性导出成备份文件；换机或清数据后可用它完整恢复。</div>
+        <div class="library-actions">
+          <button id="btn-backup-export" class="library-btn primary">导出整库备份</button>
+          <button id="btn-backup-import" class="library-btn">从备份恢复</button>
+        </div>
+        <div id="backup-stat" class="backup-stat"></div>
+      </div>
+      <input id="restore-input" type="file" accept=".json,application/json" hidden />
+    </aside>
+
+    <div id="toc-mask" class="drawer-mask" data-role="toc-mask"></div>
+    <aside id="toc-sheet" class="encoding-sheet outline-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>书籍管理</span>
+        <button id="btn-close-toc" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="backup-tabs book-tabs">
+        <button id="tab-outline" class="backup-tab active" data-tab="outline">大纲</button>
+        <button id="tab-images" class="backup-tab" data-tab="images">图片</button>
+        <button id="tab-info" class="backup-tab" data-tab="info">信息</button>
+        <button id="tab-meta" class="backup-tab" data-tab="meta">元数据</button>
+      </div>
+      <div id="book-outline-pane">
+        <div class="outline-toolbar">
+          <button id="btn-outline-add-vol" class="drawer-head-btn" title="在末尾新增卷">＋卷</button>
+          <button id="btn-outline-add" class="drawer-head-btn" title="在末尾新增章节">＋章节</button>
+        </div>
+        <div class="encoding-hint">✎ 改名，↑↓ 排序，✕ 删除，点标题跳转。改动即时保存，导出 EPUB 按此结构生成目录。</div>
+        <div id="toc-list" class="encoding-list outline-list"></div>
+      </div>
+      <div id="book-images-pane" hidden>
+        <div class="encoding-hint">列出正文中引用的图片。可重命名、删除；未被引用的图片会标出。</div>
+        <div id="image-list" class="encoding-list image-list"></div>
+      </div>
+      <div id="book-info-pane" hidden>
+        <div id="reading-stats" class="reading-stats"></div>
+      </div>
+      <div id="book-meta-pane" hidden>
+        <div class="encoding-hint">填写书名、作者、简介与封面，导出 EPUB 时会写入书籍信息。</div>
+        <div class="meta-form">
+          <label>书名<input id="meta-title" type="text" placeholder="书名" /></label>
+          <label>作者<input id="meta-author" type="text" placeholder="作者" /></label>
+          <label>简介<textarea id="meta-description" rows="3" placeholder="内容简介"></textarea></label>
+          <label>封面
+            <select id="meta-cover"><option value="">不设置封面</option></select>
+          </label>
+          <button id="btn-meta-save" class="library-btn primary">保存元数据</button>
+        </div>
+      </div>
+    </aside>
+
+    <div id="trash-mask" class="drawer-mask" data-role="trash-mask"></div>
+    <aside id="trash-sheet" class="encoding-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>回收站</span>
+        <button id="btn-trash-empty" class="drawer-head-btn" title="清空回收站">清空</button>
+        <button id="btn-close-trash" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="encoding-hint">删除的文档保留 30 天，可随时恢复；超期自动清理。</div>
+      <div id="trash-list" class="encoding-list"></div>
+    </aside>
+
+    <div id="goal-mask" class="drawer-mask" data-role="goal-mask"></div>
+    <aside id="goal-sheet" class="encoding-sheet goal-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>码字目标</span>
+        <button id="btn-close-goal" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="goal-body">
+        <div class="goal-ring-row">
+          <div class="goal-ring" id="goal-ring">
+            <div class="goal-ring-inner">
+              <div class="goal-ring-num" id="goal-today">0</div>
+              <div class="goal-ring-label">今日字数</div>
+            </div>
+          </div>
+          <div class="goal-info">
+            <div class="goal-info-line">目标 <b id="goal-target-text">2000</b> 字</div>
+            <div class="goal-info-line">完成度 <b id="goal-percent">0%</b></div>
+            <div class="goal-info-line">连续打卡 <b id="goal-streak">0</b> 天</div>
+            <div class="goal-info-line goal-hint-line">今日已写 <b id="goal-written">0</b> 字</div>
+          </div>
+        </div>
+        <div class="goal-set-row">
+          <label for="goal-input">每日目标（字）</label>
+          <div class="goal-set-controls">
+            <input id="goal-input" type="number" min="100" max="100000" step="100" inputmode="numeric" />
+            <button id="btn-goal-save" class="goal-save-btn">保存</button>
+          </div>
+        </div>
+        <div class="goal-week" id="goal-week"></div>
+      </div>
+    </aside>
+
+    <input id="file-input" type="file" accept=".txt,.md,.markdown,.epub,text/plain,text/markdown" hidden />
+    <input id="merge-input" type="file" accept=".epub" multiple hidden />
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

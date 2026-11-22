@@ -1,0 +1,1526 @@
+import { EditorView, basicSetup } from 'codemirror'
+import { EditorState, Compartment } from '@codemirror/state'
+import { markdown } from '@codemirror/lang-markdown'
+import { keymap } from '@codemirror/view'
+import { indentWithTab } from '@codemirror/commands'
+import { search, searchKeymap, highlightSelectionMatches, openSearchPanel, closeSearchPanel } from '@codemirror/search'
+import * as db from './db.js'
+import {
+  parseFile, buildTextExport, buildEpubExport, formatLabel, decodeWithEncoding,
+  encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
+  mergeEpubs, findStructure, splitStructure, joinStructure, readingStats,
+} from './formats.js'
+import { exportFile } from './export.js'
+import * as goal from './goal.js'
+import './style.css'
+
+const $ = (sel) => document.querySelector(sel)
+
+// CodeMirror 搜索/替换面板内置文案汉化（EditorState.phrases）
+const CM_ZH_PHRASES = {
+  'Find': '查找',
+  'Replace': '替换',
+  'next': '下一个',
+  'previous': '上一个',
+  'all': '全部',
+  'match case': '区分大小写',
+  'regexp': '正则',
+  'by word': '全字匹配',
+  'replace': '替换',
+  'replace all': '全部替换',
+  'close': '关闭',
+  'Go to line': '跳转到行',
+  'go': '跳转',
+  'current match': '当前匹配',
+  'on line': '在第',
+  'replaced $ matches': '已替换 $ 处',
+  'replaced match on line $': '已替换第 $ 行的匹配',
+}
+
+const els = {
+  editor: $('#editor'),
+  title: $('#doc-title'),
+  saveState: $('#save-state'),
+  statChars: $('#stat-chars'),
+  statLines: $('#stat-lines'),
+  statFormat: $('#stat-format'),
+  statSaved: $('#stat-saved'),
+  btnNew: $('#btn-new'),
+  btnOpen: $('#btn-open'),
+  btnSave: $('#btn-save'),
+  btnExport: $('#btn-export'),
+  btnTheme: $('#btn-theme'),
+  btnDocs: $('#btn-docs'),
+  drawer: $('#drawer'),
+  drawerMask: $('#drawer-mask'),
+  btnCloseDrawer: $('#btn-close-drawer'),
+  docList: $('#doc-list'),
+  fileInput: $('#file-input'),
+  btnEncoding: $('#btn-encoding'),
+  encodingSheet: $('#encoding-sheet'),
+  encodingMask: $('[data-role="encoding-mask"]'),
+  btnCloseEncoding: $('#btn-close-encoding'),
+  encodingList: $('#encoding-list'),
+  btnFontMinus: $('#btn-font-minus'),
+  btnFontPlus: $('#btn-font-plus'),
+  fontSizeValue: $('#font-size-value'),
+  btnFullscreen: $('#btn-fullscreen'),
+  fsToolbar: $('#fs-toolbar'),
+  fsBtnMinus: $('#fs-btn-minus'),
+  fsBtnPlus: $('#fs-btn-plus'),
+  fsFontSize: $('#fs-font-size'),
+  fsBtnExit: $('#fs-btn-exit'),
+  btnBackups: $('#btn-backups'),
+  backupSheet: $('#backup-sheet'),
+  backupMask: $('[data-role="backup-mask"]'),
+  btnCloseBackup: $('#btn-close-backup'),
+  backupList: $('#backup-list'),
+  btnFind: $('#btn-find'),
+  fsBtnFind: $('#fs-btn-find'),
+  statToc: $('#stat-toc'),
+  statGoal: $('#stat-goal'),
+  tocSheet: $('#toc-sheet'),
+  tocMask: $('[data-role="toc-mask"]'),
+  btnCloseToc: $('#btn-close-toc'),
+  tocList: $('#toc-list'),
+  goalSheet: $('#goal-sheet'),
+  goalMask: $('[data-role="goal-mask"]'),
+  btnCloseGoal: $('#btn-close-goal'),
+  goalInput: $('#goal-input'),
+  btnGoalSave: $('#btn-goal-save'),
+  goalToday: $('#goal-today'),
+  goalTargetText: $('#goal-target-text'),
+  goalPercent: $('#goal-percent'),
+  goalStreak: $('#goal-streak'),
+  goalWritten: $('#goal-written'),
+  goalWeek: $('#goal-week'),
+  goalRing: $('#goal-ring'),
+  // 备份 Tabs + 整库
+  tabVersion: $('#tab-version'),
+  tabLibrary: $('#tab-library'),
+  backupVersionPane: $('#backup-version-pane'),
+  backupLibraryPane: $('#backup-library-pane'),
+  btnBackupExport: $('#btn-backup-export'),
+  btnBackupImport: $('#btn-backup-import'),
+  backupStat: $('#backup-stat'),
+  restoreInput: $('#restore-input'),
+  // 回收站
+  btnTrash: $('#btn-trash'),
+  trashSheet: $('#trash-sheet'),
+  trashMask: $('[data-role="trash-mask"]'),
+  btnCloseTrash: $('#btn-close-trash'),
+  btnTrashEmpty: $('#btn-trash-empty'),
+  trashList: $('#trash-list'),
+  // 大纲 / 书籍管理
+  btnOutlineAdd: $('#btn-outline-add'),
+  btnOutlineAddVol: $('#btn-outline-add-vol'),
+  tabOutline: $('#tab-outline'),
+  tabImages: $('#tab-images'),
+  tabInfo: $('#tab-info'),
+  tabMeta: $('#tab-meta'),
+  bookOutlinePane: $('#book-outline-pane'),
+  bookImagesPane: $('#book-images-pane'),
+  bookInfoPane: $('#book-info-pane'),
+  bookMetaPane: $('#book-meta-pane'),
+  imageList: $('#image-list'),
+  readingStats: $('#reading-stats'),
+  metaTitle: $('#meta-title'),
+  metaAuthor: $('#meta-author'),
+  metaDescription: $('#meta-description'),
+  metaCover: $('#meta-cover'),
+  btnMetaSave: $('#btn-meta-save'),
+  // EPUB 合并
+  btnMergeEpub: $('#btn-merge-epub'),
+  mergeInput: $('#merge-input'),
+}
+
+const state = {
+  currentId: null,
+  currentFormat: 'txt',
+  currentEncoding: 'auto', // 当前文档检测/使用的编码
+  currentRaw: null,        // 导入文件的原始字节（ArrayBuffer），用于切换编码
+  dirty: false,
+  saveTimer: null,
+  isLoading: false,
+  lastBackupAt: 0,   // 上次备份时间（节流，避免频繁输入产生大量备份）
+  lastBackupText: '', // 上次备份时的正文，用于判断是否有实质变化
+  currentImages: null, // EPUB 内嵌图片（文件名 → dataURL）
+  currentMeta: { author: '', description: '', cover: '' }, // EPUB 元数据
+  pendingImport: null, // 乱码文件的待导入数据：{ file, raw, suggestedTitle }，等待手动选编码
+}
+
+const FONT_MIN = 12
+const FONT_MAX = 32
+const FONT_STEP = 2
+const FONT_DEFAULT = 16
+
+const theme = createTheme()
+const themeCompartment = new Compartment()
+const fontSizeCompartment = new Compartment()
+
+let view
+let fontSize = loadFontSize()
+
+function loadFontSize() {
+  const v = parseInt(localStorage.getItem('wzgf-fontsize'), 10)
+  return Number.isFinite(v) && v >= FONT_MIN && v <= FONT_MAX ? v : FONT_DEFAULT
+}
+
+function fontTheme(size) {
+  return EditorView.theme({
+    '&': { fontSize: size + 'px' },
+    '.cm-scroller': { fontSize: size + 'px' },
+  })
+}
+
+function updateFontSizeUI() {
+  els.fontSizeValue.textContent = String(fontSize)
+  if (els.fsFontSize) els.fsFontSize.textContent = String(fontSize)
+  els.btnFontMinus.disabled = fontSize <= FONT_MIN
+  els.btnFontPlus.disabled = fontSize >= FONT_MAX
+  if (els.fsBtnMinus) els.fsBtnMinus.disabled = fontSize <= FONT_MIN
+  if (els.fsBtnPlus) els.fsBtnPlus.disabled = fontSize >= FONT_MAX
+}
+
+function changeFontSize(delta) {
+  const next = Math.min(FONT_MAX, Math.max(FONT_MIN, fontSize + delta))
+  if (next === fontSize) return
+  fontSize = next
+  localStorage.setItem('wzgf-fontsize', String(fontSize))
+  view.dispatch({ effects: fontSizeCompartment.reconfigure(fontTheme(fontSize)) })
+  updateFontSizeUI()
+  toast(`字号 ${fontSize}`)
+}
+
+function createTheme() {
+  return EditorView.theme(
+    {
+      '&': {
+        backgroundColor: 'var(--bg)',
+        color: 'var(--fg)',
+        height: '100%',
+      },
+      '.cm-content': { caretColor: 'var(--accent)' },
+      '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)' },
+      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+        backgroundColor: 'color-mix(in srgb, var(--accent) 25%, transparent)',
+      },
+      '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--fg) 4%, transparent)' },
+      '.cm-gutters': {
+        backgroundColor: 'var(--bg)',
+        color: 'var(--fg-muted)',
+        border: 'none',
+      },
+      '.cm-activeLineGutter': { backgroundColor: 'transparent' },
+      '.cm-scroller': { overflow: 'auto' },
+    },
+    { dark: false }
+  )
+}
+
+function initEditor() {
+  view = new EditorView({
+    state: EditorState.create({
+      doc: '',
+      extensions: [
+        EditorState.phrases.of(CM_ZH_PHRASES),
+        basicSetup,
+        keymap.of([indentWithTab]),
+        keymap.of(searchKeymap),
+        search({ top: true }),
+        highlightSelectionMatches(),
+        markdown(),
+        themeCompartment.of(theme),
+        fontSizeCompartment.of(fontTheme(fontSize)),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged || update.selectionSet) {
+            updateStats()
+            if (update.docChanged) {
+              countWriting(update)
+              markDirty()
+            }
+          }
+        }),
+      ],
+    }),
+    parent: els.editor,
+  })
+}
+
+function getContent() {
+  return view.state.doc.toString()
+}
+
+function setContent(text) {
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text || '' },
+  })
+}
+
+function updateStats() {
+  const text = getContent()
+  const chars = text.replace(/\s/g, '').length
+  const lines = text.length === 0 ? 1 : text.split('\n').length
+  els.statChars.textContent = `${chars} 字`
+  els.statLines.textContent = `${lines} 行`
+}
+
+// 统计真实码字：只累计用户输入的正向新增字符（非空白），打开/恢复文档时不计
+function countWriting(update) {
+  if (state.isLoading || !update.docChanged) return
+  let added = 0
+  update.changes.iterChanges((fromA, toA, fromB, toB, inserted) => {
+    const s = inserted.toString()
+    for (const ch of s) if (!/\s/.test(ch)) added++
+  })
+  if (added > 0) {
+    goal.addWords(added)
+    updateGoalUI()
+  }
+}
+
+function markDirty() {
+  if (state.isLoading) return
+  state.dirty = true
+  els.saveState.textContent = '编辑中…'
+  els.saveState.classList.add('dirty')
+  els.statSaved.textContent = '未保存'
+  clearTimeout(state.saveTimer)
+  state.saveTimer = setTimeout(() => saveCurrent(true), 800)
+}
+
+async function saveCurrent(silent = false) {
+  if (!state.currentId || !state.dirty) {
+    if (!silent && state.currentId) toast('没有改动')
+    return
+  }
+  const title = els.title.value.trim() || '无标题文档'
+  const content = getContent()
+  // 覆盖保存前，按节流策略留一份旧版本（V1.0 自动备份）
+  const now = Date.now()
+  if (now - state.lastBackupAt > 30000 && content !== state.lastBackupText) {
+    const old = await db.getDoc(state.currentId)
+    if (old && old.content !== content) {
+      await db.backupDoc(old)
+      state.lastBackupAt = now
+      state.lastBackupText = old.content
+    }
+  }
+  await db.updateDoc(state.currentId, {
+    title,
+    content,
+    format: state.currentFormat,
+    encoding: state.currentEncoding,
+    raw: state.currentRaw,
+    images: state.currentImages,
+    meta: state.currentMeta,
+  })
+  state.dirty = false
+  els.saveState.textContent = '已保存'
+  els.saveState.classList.remove('dirty')
+  els.statSaved.textContent = '已保存'
+  if (!silent) toast('已保存')
+  renderDocList()
+}
+
+async function openDoc(id) {
+  state.isLoading = true
+  const doc = await db.getDoc(id)
+  if (!doc) {
+    state.isLoading = false
+    return
+  }
+  state.currentId = doc.id
+  state.currentFormat = doc.format || 'txt'
+  state.currentEncoding = doc.encoding || 'auto'
+  state.currentRaw = doc.raw || null
+  state.currentImages = doc.images || null
+  state.currentMeta = doc.meta || { author: '', description: '', cover: '' }
+  state.lastBackupText = doc.content || ''
+  state.lastBackupAt = Date.now()
+  els.title.value = doc.title || ''
+  setContent(doc.content || '')
+  els.statFormat.textContent = formatLabel(state.currentFormat)
+  updateEncodingButton()
+  updateTocButton()
+  state.isLoading = false
+  state.dirty = false
+  els.saveState.textContent = '已保存'
+  els.saveState.classList.remove('dirty')
+  els.statSaved.textContent = '已保存'
+  updateStats()
+  closeDrawer()
+}
+
+async function newDoc() {
+  await saveCurrent(true)
+  const doc = await db.createDoc({ title: '无标题文档', content: '', format: 'txt' })
+  state.currentFormat = 'txt'
+  await openDoc(doc.id)
+  renderDocList()
+  toast('已新建文档')
+}
+
+async function renderDocList() {
+  const docs = await db.listDocs()
+  if (docs.length === 0) {
+    els.docList.innerHTML = '<div class="empty-hint">还没有文档，点「＋」新建</div>'
+    return
+  }
+  els.docList.innerHTML = ''
+  for (const doc of docs) {
+    const item = document.createElement('div')
+    item.className = 'doc-item' + (doc.id === state.currentId ? ' active' : '')
+    const preview = (doc.content || '').replace(/\s+/g, ' ').slice(0, 30) || '空白文档'
+    const time = new Date(doc.updatedAt).toLocaleString('zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+    item.innerHTML = `
+      <div class="doc-item-main">
+        <div class="doc-item-title">${escapeHtml(doc.title || '无标题文档')}</div>
+        <div class="doc-item-meta">${formatLabel(doc.format)} · ${preview} · ${time}</div>
+      </div>
+      <button class="doc-item-del" data-id="${doc.id}" title="删除">🗑</button>
+    `
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('.doc-item-del')) return
+      openDoc(doc.id)
+    })
+    els.docList.appendChild(item)
+  }
+  els.docList.querySelectorAll('.doc-item-del').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation()
+      const id = Number(btn.dataset.id)
+      if (!confirm('删除这篇文档？可在「回收站」找回（保留 30 天）。')) return
+      await db.moveToTrash(id)
+      if (state.currentId === id) {
+        const rest = await db.listDocs()
+        if (rest.length) await openDoc(rest[0].id)
+        else await newDoc()
+      }
+      renderDocList()
+      toast('已移入回收站')
+    })
+  })
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]))
+}
+
+// 真正把解析结果写入文档库（乱码检测通过后调用）
+async function commitImport(parsed) {
+  await saveCurrent(true)
+  const doc = await db.createDoc({
+    title: parsed.suggestedTitle || '导入的文档',
+    content: parsed.content,
+    format: parsed.format,
+    encoding: parsed.encoding || 'auto',
+    raw: parsed.raw || null,
+    images: parsed.images || null,
+  })
+  await openDoc(doc.id)
+  renderDocList()
+  const encName = parsed.encoding ? encodingLabel(parsed.encoding) : ''
+  const extra = parsed.format === 'epub'
+    ? ` · ${parsed.chapters || 1} 章${parsed.images && Object.keys(parsed.images).length ? ' · 含图片' : ''}`
+    : ''
+  toast(`已导入 ${formatLabel(parsed.format)}${encName ? ' · ' + encName : ''}${extra}`)
+}
+
+async function handleFile(file) {
+  if (!file) return
+  toast('正在读取…')
+  try {
+    const parsed = await parseFile(file)
+    // EPUB 走结构解析，可靠；纯文本类做解码质量评估，乱码一律不写入文档
+    if (parsed.format !== 'epub' && parsed.raw) {
+      const q = assessTextQuality(parsed.content)
+      if (q.garbled) {
+        // 暂存原始字节，打开编码面板让用户手动指定编码重试，绝不落库成乱码文档
+        state.pendingImport = {
+          raw: parsed.raw,
+          format: parsed.format,
+          suggestedTitle: parsed.suggestedTitle && typeof parsed.suggestedTitle === 'string'
+            ? parsed.suggestedTitle : '导入的文档',
+        }
+        openEncodingSheet(true)
+        toast(`未导入：${q.reason}，请手动选择编码`)
+        els.fileInput.value = ''
+        return
+      }
+    }
+    await commitImport(parsed)
+  } catch (err) {
+    console.error(err)
+    toast('导入失败：文件格式无法识别')
+  }
+  els.fileInput.value = ''
+}
+
+async function doExport() {
+  const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
+  const content = getContent()
+  await saveCurrent(true)
+  let built
+  if (state.currentFormat === 'epub') {
+    toast('正在生成 EPUB…')
+    built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {})
+  } else {
+    built = buildTextExport(title, content, state.currentFormat)
+  }
+  try {
+    const result = await exportFile(built.blob, built.filename)
+    if (result.cancelled) {
+      toast(`已取消导出「${result.filename}」`)
+    } else if (result.mode === 'share') {
+      toast(`已生成「${result.filename}」· 选择「保存到文件」即可存到手机`)
+    } else {
+      toast(`已导出「${result.filename}」`)
+    }
+  } catch (err) {
+    console.error(err)
+    toast('导出失败，请重试')
+  }
+}
+
+function updateEncodingButton() {
+  if (!els.btnEncoding) return
+  if (state.currentFormat === 'epub' || !state.currentRaw) {
+    els.btnEncoding.disabled = true
+    els.btnEncoding.textContent = state.currentFormat === 'epub' ? 'EPUB' : '自动'
+    return
+  }
+  els.btnEncoding.disabled = false
+  els.btnEncoding.textContent =
+    state.currentEncoding === 'auto'
+      ? '自动'
+      : encodingLabel(state.currentEncoding).split('（')[0]
+}
+
+function renderEncodingList() {
+  els.encodingList.innerHTML = ''
+  // 待导入模式下，提示语改为“选编码重试打开”
+  const hint = els.encodingSheet.querySelector('.encoding-hint')
+  if (hint) {
+    hint.textContent = state.pendingImport
+      ? '自动识别为乱码，未导入文档。请选择正确的编码重试打开；若是二进制文件，直接关闭即可放弃。'
+      : '打开后若是乱码，可手动切换编码重试。'
+  }
+  for (const opt of ENCODINGS) {
+    const item = document.createElement('div')
+    const active = state.pendingImport
+      ? false
+      : opt.value === state.currentEncoding
+    item.className = 'encoding-item' + (active ? ' active' : '')
+    item.innerHTML = `<span>${opt.label}</span>${active ? '<span class="enc-check">✓</span>' : ''}`
+    item.addEventListener('click', () => applyEncoding(opt.value))
+    els.encodingList.appendChild(item)
+  }
+}
+
+function openEncodingSheet(forImport = false) {
+  if (!forImport && (state.currentFormat === 'epub' || !state.currentRaw)) {
+    toast('该文件不支持切换编码（新建文档或 EPUB）')
+    return
+  }
+  renderEncodingList()
+  els.encodingSheet.classList.add('open')
+  els.encodingMask.classList.add('show')
+  els.encodingSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeEncodingSheet() {
+  els.encodingSheet.classList.remove('open')
+  els.encodingMask.classList.remove('show')
+  els.encodingSheet.setAttribute('aria-hidden', 'true')
+  // 放弃待导入：关闭即丢弃，绝不落库
+  state.pendingImport = null
+}
+
+async function applyEncoding(encoding) {
+  // 待导入：用选中编码重新解码 → 重新评估质量 → 通过才导入
+  if (state.pendingImport) {
+    const pending = state.pendingImport
+    try {
+      const { content, encoding: used } = decodeWithEncoding(pending.raw, encoding)
+      const q = assessTextQuality(content)
+      if (q.garbled) {
+        toast(`该编码仍是乱码（${q.reason}），请换一个`)
+        return
+      }
+      const parsed = {
+        format: pending.format,
+        content,
+        encoding: used,
+        raw: pending.raw,
+        suggestedTitle: pending.suggestedTitle,
+      }
+      state.pendingImport = null
+      closeEncodingSheet()
+      await commitImport(parsed)
+      toast(`已按 ${encodingLabel(used)} 导入`)
+    } catch (err) {
+      console.error(err)
+      toast('该编码解码失败，请换一个')
+    }
+    return
+  }
+
+  if (!state.currentRaw || !state.currentId) {
+    toast('没有可重新解码的原始文件')
+    closeEncodingSheet()
+    return
+  }
+  if (encoding === state.currentEncoding) {
+    closeEncodingSheet()
+    return
+  }
+  try {
+    const { content, encoding: used } = decodeWithEncoding(state.currentRaw, encoding)
+    state.isLoading = true
+    setContent(content)
+    state.currentEncoding = encoding
+    state.isLoading = false
+    state.dirty = true
+    await saveCurrent(true)
+    updateEncodingButton()
+    updateStats()
+    closeEncodingSheet()
+    toast(`已按 ${encodingLabel(used)} 重新解码`)
+  } catch (err) {
+    state.isLoading = false
+    console.error(err)
+    toast('切换到该编码失败')
+  }
+}
+
+/* ---------- 备份与恢复 ---------- */
+
+function fmtBackupTime(ts) {
+  return new Date(ts).toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  })
+}
+
+async function renderBackupList() {
+  els.backupList.innerHTML = ''
+  if (!state.currentId) {
+    els.backupList.innerHTML = '<div class="empty-hint">请先打开一篇文档</div>'
+    return
+  }
+  const backups = await db.listBackups(state.currentId)
+  if (backups.length === 0) {
+    els.backupList.innerHTML = '<div class="empty-hint">暂无备份。编辑内容后会自动保存旧版本。</div>'
+    return
+  }
+  for (const b of backups) {
+    const item = document.createElement('div')
+    item.className = 'backup-item'
+    const preview = (b.content || '').replace(/\s+/g, ' ').slice(0, 40) || '空白内容'
+    item.innerHTML = `
+      <div class="backup-item-main">
+        <div class="backup-item-time">${fmtBackupTime(b.createdAt)}</div>
+        <div class="backup-item-preview">${escapeHtml(preview)}</div>
+      </div>
+      <button class="backup-item-restore" data-id="${b.id}">恢复</button>
+    `
+    els.backupList.appendChild(item)
+  }
+  els.backupList.querySelectorAll('.backup-item-restore').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.id)
+      const backup = await db.getBackup(id)
+      if (!backup) return
+      if (!confirm('确定用这份备份覆盖当前内容？覆盖前会先保存当前版本。')) return
+      // 覆盖前先把当前内容留一份备份
+      const cur = await db.getDoc(state.currentId)
+      if (cur && cur.content !== backup.content) await db.backupDoc(cur)
+      state.isLoading = true
+      els.title.value = backup.title || ''
+      setContent(backup.content || '')
+      state.currentFormat = backup.format || state.currentFormat
+      state.currentEncoding = backup.encoding || 'auto'
+      state.currentRaw = backup.raw || null
+      state.currentImages = backup.images || null
+      els.statFormat.textContent = formatLabel(state.currentFormat)
+      updateEncodingButton()
+      updateTocButton()
+      state.isLoading = false
+      state.dirty = true
+      await saveCurrent(true)
+      state.lastBackupText = backup.content || ''
+      state.lastBackupAt = Date.now()
+      updateStats()
+      closeBackupSheet()
+      toast('已恢复该备份')
+    })
+  })
+}
+
+function openBackupSheet() {
+  closeDrawer()
+  renderBackupList()
+  els.backupSheet.classList.add('open')
+  els.backupMask.classList.add('show')
+  els.backupSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeBackupSheet() {
+  els.backupSheet.classList.remove('open')
+  els.backupMask.classList.remove('show')
+  els.backupSheet.setAttribute('aria-hidden', 'true')
+}
+
+/* ---------- EPUB 合并 ---------- */
+
+async function handleMergeEpub(files) {
+  const list = Array.from(files || []).filter((f) => /\.epub$/i.test(f.name))
+  if (list.length < 2) {
+    toast('请至少选择两本 EPUB 文件')
+    els.mergeInput.value = ''
+    return
+  }
+  toast(`正在合并 ${list.length} 本 EPUB…`)
+  try {
+    const entries = []
+    for (const file of list) {
+      const parsed = await parseFile(file)
+      entries.push({ name: file.name, parsed })
+    }
+    const merged = await mergeEpubs(entries)
+    if (!merged.content.trim()) {
+      toast('这些 EPUB 没有可提取的正文')
+      els.mergeInput.value = ''
+      return
+    }
+    await saveCurrent(true)
+    const doc = await db.createDoc({
+      title: `合并本（${list.length} 册）`,
+      content: merged.content,
+      format: 'epub',
+      encoding: 'auto',
+      raw: null,
+      images: merged.images,
+    })
+    await openDoc(doc.id)
+    renderDocList()
+    updateTocButton()
+    toast(`已合并 ${list.length} 本 · ${merged.chapters} 章 · ${Object.keys(merged.images).length} 张图`)
+  } catch (err) {
+    console.error(err)
+    toast('合并失败：' + (err.message || '文件格式错误'))
+  }
+  els.mergeInput.value = ''
+}
+
+/* ---------- 备份 Tabs ---------- */
+
+function switchBackupTab(tab) {
+  const library = tab === 'library'
+  els.tabVersion.classList.toggle('active', !library)
+  els.tabLibrary.classList.toggle('active', library)
+  els.backupVersionPane.hidden = library
+  els.backupLibraryPane.hidden = !library
+  if (library) renderBackupStat()
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B'
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
+  return (n / 1024 / 1024).toFixed(2) + ' MB'
+}
+
+async function renderBackupStat() {
+  if (!els.backupStat) return
+  const snap = await db.exportAll()
+  const size = new Blob([JSON.stringify(snap)]).size
+  const imgs = snap.docs.reduce((n, d) => n + (d.images ? Object.keys(d.images).length : 0), 0)
+  els.backupStat.innerHTML = `
+    <div class="backup-stat-row"><span>文档</span><b>${snap.docs.length} 篇</b></div>
+    <div class="backup-stat-row"><span>版本快照</span><b>${snap.backups.length} 份</b></div>
+    <div class="backup-stat-row"><span>内嵌图片</span><b>${imgs} 张</b></div>
+    <div class="backup-stat-row"><span>回收站</span><b>${snap.trash.length} 篇</b></div>
+    <div class="backup-stat-row"><span>备份大小</span><b>${fmtBytes(size)}</b></div>
+  `
+}
+
+async function doBackupExport() {
+  toast('正在打包…')
+  try {
+    const snap = await db.exportAll()
+    const blob = new Blob([JSON.stringify(snap)], { type: 'application/json' })
+    const d = new Date()
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
+    const filename = `文字工坊备份-${stamp}.json`
+    const result = await exportFile(blob, filename)
+    if (!result.cancelled) toast(`已备份 ${snap.docs.length} 篇文档 · ${fmtBytes(blob.size)}`)
+  } catch (err) {
+    console.error(err)
+    toast('备份失败，请重试')
+  }
+}
+
+async function doBackupImport(file) {
+  if (!file) return
+  let data
+  try {
+    const text = await file.text()
+    data = JSON.parse(text)
+  } catch {
+    toast('备份文件损坏或不是 JSON')
+    return
+  }
+  if (!data || !Array.isArray(data.docs)) {
+    toast('不是有效的文字工坊备份文件')
+    return
+  }
+  const n = data.docs.length
+  const replace = confirm(
+    `备份含 ${n} 篇文档。\n\n【确定】覆盖恢复：清空当前全部数据后还原（适合换机/清数据后）\n【取消】合并导入：保留当前文档，追加备份里的文档`
+  )
+  await saveCurrent(true)
+  try {
+    const r = await db.importAll(data, replace ? 'replace' : 'merge')
+    toast(`已恢复 ${r.docs} 篇 · 版本 ${r.backups} 份`)
+    // 重新应用设置并重载编辑器
+    applyStoredSettings()
+    const docs = await db.listDocs()
+    if (docs.length) await openDoc(docs[0].id)
+    else await newDoc()
+    renderDocList()
+    renderBackupStat()
+    updateGoalUI()
+    updateTocButton()
+  } catch (err) {
+    console.error(err)
+    toast('恢复失败：' + (err.message || '未知错误'))
+  }
+  els.restoreInput.value = ''
+}
+
+function applyStoredSettings() {
+  try {
+    const themeVal = localStorage.getItem('wzgf-theme')
+    if (themeVal === 'dark' || themeVal === 'light') {
+      document.documentElement.setAttribute('data-theme', themeVal)
+      if (els.btnTheme) els.btnTheme.textContent = themeVal === 'dark' ? '☀️' : '🌙'
+    }
+    const fs = parseInt(localStorage.getItem('wzgf-fontsize'), 10)
+    if (Number.isFinite(fs) && fs >= FONT_MIN && fs <= FONT_MAX) {
+      fontSize = fs
+      view.dispatch({ effects: fontSizeCompartment.reconfigure(fontTheme(fontSize)) })
+      updateFontSizeUI()
+    }
+  } catch { /* ignore */ }
+}
+
+/* ---------- 回收站 ---------- */
+
+function fmtTrashTime(ts) {
+  const days = Math.floor((Date.now() - ts) / 86400000)
+  let left
+  if (days <= 0) left = '今天删除'
+  else if (days >= 30) left = '即将清理'
+  else left = `剩余 ${30 - days} 天`
+  return new Date(ts).toLocaleString('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }) + ` · ${left}`
+}
+
+async function renderTrashList() {
+  const items = await db.listTrash()
+  els.trashList.innerHTML = ''
+  if (items.length === 0) {
+    els.trashList.innerHTML = '<div class="empty-hint">回收站是空的</div>'
+    els.btnTrashEmpty.disabled = true
+    return
+  }
+  els.btnTrashEmpty.disabled = false
+  for (const item of items) {
+    const row = document.createElement('div')
+    row.className = 'backup-item trash-item'
+    const preview = (item.content || '').replace(/\s+/g, ' ').slice(0, 40) || '空白文档'
+    row.innerHTML = `
+      <div class="backup-item-main">
+        <div class="backup-item-time">${fmtTrashTime(item.deletedAt || item.updatedAt)}</div>
+        <div class="backup-item-preview">${escapeHtml(item.title || '无标题文档')} · ${escapeHtml(preview)}</div>
+      </div>
+      <div class="trash-item-actions">
+        <button class="backup-item-restore" data-restore="${item.id}">恢复</button>
+        <button class="trash-item-del" data-del="${item.id}" title="彻底删除">✕</button>
+      </div>
+    `
+    els.trashList.appendChild(row)
+  }
+  els.trashList.querySelectorAll('[data-restore]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const restored = await db.restoreFromTrash(Number(btn.dataset.restore))
+      if (!restored) { toast('恢复失败'); return }
+      await openDoc(restored.id)
+      renderDocList()
+      renderTrashList()
+      toast('已恢复到文档列表')
+    })
+  })
+  els.trashList.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('彻底删除？此操作不可恢复。')) return
+      await db.permanentDeleteTrash(Number(btn.dataset.del))
+      renderTrashList()
+      toast('已彻底删除')
+    })
+  })
+}
+
+function openTrashSheet() {
+  closeDrawer()
+  renderTrashList()
+  els.trashSheet.classList.add('open')
+  els.trashMask.classList.add('show')
+  els.trashSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeTrashSheet() {
+  els.trashSheet.classList.remove('open')
+  els.trashMask.classList.remove('show')
+  els.trashSheet.setAttribute('aria-hidden', 'true')
+}
+
+/* ---------- 全屏编辑 ---------- */
+
+let fsHideTimer = null
+function showFsToolbar() {
+  if (!document.body.classList.contains('fullscreen')) return
+  els.fsToolbar.classList.add('show')
+  clearTimeout(fsHideTimer)
+  fsHideTimer = setTimeout(() => els.fsToolbar.classList.remove('show'), 2200)
+}
+
+function enterFullscreen() {
+  if (document.body.classList.contains('fullscreen')) return
+  document.body.classList.add('fullscreen')
+  els.fsToolbar.setAttribute('aria-hidden', 'false')
+  els.btnFullscreen.title = '退出全屏编辑'
+  // 让 Android 返回键先退出全屏，而不是直接退出 App
+  history.pushState({ wzgfFullscreen: true }, '')
+  showFsToolbar()
+  view.focus()
+}
+
+function exitFullscreen() {
+  if (!document.body.classList.contains('fullscreen')) return
+  document.body.classList.remove('fullscreen')
+  els.fsToolbar.setAttribute('aria-hidden', 'true')
+  els.fsToolbar.classList.remove('show')
+  els.btnFullscreen.title = '全屏编辑'
+  // 若当前历史栈顶是我们压入的全屏标记，退一格（避免多余历史）
+  if (history.state && history.state.wzgfFullscreen) history.back()
+}
+
+function toggleFullscreen() {
+  if (document.body.classList.contains('fullscreen')) exitFullscreen()
+  else enterFullscreen()
+}
+
+/* ---------- 查找替换（CodeMirror search panel） ---------- */
+
+function toggleSearch() {
+  const panel = document.querySelector('.cm-search')
+  if (panel) closeSearchPanel(view)
+  else openSearchPanel(view)
+  view.focus()
+}
+
+/* ---------- 书籍管理：大纲 / 图片 / 信息 / 元数据 ---------- */
+
+function updateTocButton() {
+  if (!els.statToc) return
+  const nodes = findStructure(getContent())
+  const chCount = nodes.filter((n) => n.type === 'ch').length
+  els.statToc.disabled = false
+  els.statToc.textContent = chCount ? `大纲 ${chCount}` : '大纲'
+}
+
+// 把卷/章结构写回全文
+function writeStructure(volumes, msg) {
+  const text = joinStructure(volumes)
+  state.isLoading = true
+  setContent(text)
+  state.isLoading = false
+  state.dirty = true
+  saveCurrent(true)
+  refreshBookPane()
+  updateTocButton()
+  updateStats()
+  if (msg) toast(msg)
+}
+
+function jumpToNode(node) {
+  const full = getContent()
+  let at = node.after
+  while (at < full.length && /[\r\n]/.test(full[at])) at++
+  state.isLoading = true
+  view.dispatch({ selection: { anchor: at }, scrollIntoView: true })
+  state.isLoading = false
+  view.focus()
+  closeTocSheet()
+}
+
+// 由卷+章下标定位到结构节点，用于跳转
+function nodeAt(vi, ci) {
+  const nodes = findStructure(getContent())
+  const hasVol = nodes.some((n) => n.type === 'vol')
+  const chapters = nodes.filter((n) => n.type === 'ch')
+  // 无卷文档：所有章节都属于 implicit 卷 0，直接用章下标
+  if (!hasVol) return chapters[ci] || null
+  // 有卷文档：按卷下标 + 卷内章下标定位
+  let viSeen = -1, ciSeen = -1
+  for (const n of nodes) {
+    if (n.type === 'vol') {
+      viSeen++
+      ciSeen = -1
+    } else {
+      ciSeen++
+      if (viSeen === vi && ciSeen === ci) return n
+    }
+  }
+  return null
+}
+
+function renderToc() {
+  if (!els.tocList) return
+  const volumes = splitStructure(getContent())
+  els.tocList.innerHTML = ''
+  if (!volumes.length || volumes.every((v) => !(v.chapters || []).length)) {
+    els.tocList.innerHTML = '<div class="empty-hint">还没有章节，点「＋章节」开始</div>'
+    return
+  }
+  const stats = readingStats(getContent())
+  volumes.forEach((vol, vi) => {
+    if (!vol.implicit && vol.title) {
+      const vrow = document.createElement('div')
+      vrow.className = 'outline-vol'
+      vrow.innerHTML = `
+        <span class="vol-badge">卷</span>
+        <input class="outline-title vol-title" data-vi="${vi}" value="${escapeHtml(vol.title)}" aria-label="卷名" />
+        <div class="outline-ops">
+          <button class="outline-op" data-act="vol-up" data-vi="${vi}" title="卷上移" ${vi === 0 ? 'disabled' : ''}>↑</button>
+          <button class="outline-op" data-act="vol-down" data-vi="${vi}" title="卷下移" ${vi === volumes.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="outline-op outline-del" data-act="vol-del" data-vi="${vi}" title="删除卷（章节保留）">✕</button>
+        </div>
+      `
+      els.tocList.appendChild(vrow)
+    }
+    ;(vol.chapters || []).forEach((ch, ci) => {
+      const row = document.createElement('div')
+      row.className = 'outline-item' + (vol.implicit ? '' : ' outline-child')
+      const wordInfo = stats.volumeList[vi]?.chapters?.[ci]?.chars || 0
+      row.innerHTML = `
+        <span class="outline-index">${ci + 1}</span>
+        <input class="outline-title" data-vi="${vi}" data-ci="${ci}" value="${escapeHtml(ch.title || '正文')}" aria-label="章节标题" />
+        <span class="outline-words">${wordInfo}字</span>
+        <div class="outline-ops">
+          <button class="outline-op" data-act="jump" data-vi="${vi}" data-ci="${ci}" title="跳转">↗</button>
+          <button class="outline-op" data-act="up" data-vi="${vi}" data-ci="${ci}" title="上移" ${ci === 0 ? 'disabled' : ''}>↑</button>
+          <button class="outline-op" data-act="down" data-vi="${vi}" data-ci="${ci}" title="下移" ${ci === (vol.chapters.length - 1) ? 'disabled' : ''}>↓</button>
+          <button class="outline-op outline-del" data-act="del" data-vi="${vi}" data-ci="${ci}" title="删除章节">✕</button>
+        </div>
+      `
+      els.tocList.appendChild(row)
+    })
+  })
+  bindOutlineEvents()
+}
+
+function bindOutlineEvents() {
+  els.tocList.querySelectorAll('.outline-title').forEach((input) => {
+    input.addEventListener('change', () => {
+      const volumes = splitStructure(getContent())
+      const vi = Number(input.dataset.vi)
+      if (!volumes[vi]) return
+      if (input.classList.contains('vol-title')) {
+        volumes[vi].title = input.value.trim() || `第 ${vi + 1} 卷`
+      } else {
+        const ci = Number(input.dataset.ci)
+        if (!volumes[vi].chapters[ci]) return
+        volumes[vi].chapters[ci].title = input.value.trim() || '正文'
+      }
+      writeStructure(volumes, '已重命名')
+    })
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur() } })
+  })
+  els.tocList.querySelectorAll('.outline-op').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const vi = Number(btn.dataset.vi)
+      const ci = btn.dataset.ci !== undefined ? Number(btn.dataset.ci) : -1
+      const act = btn.dataset.act
+      const volumes = splitStructure(getContent())
+      if (act.startsWith('vol-')) {
+        if (!volumes[vi]) return
+        if (act === 'vol-up' && vi > 0) {
+          ;[volumes[vi - 1], volumes[vi]] = [volumes[vi], volumes[vi - 1]]
+          writeStructure(volumes, '卷已上移')
+        } else if (act === 'vol-down' && vi < volumes.length - 1) {
+          ;[volumes[vi + 1], volumes[vi]] = [volumes[vi], volumes[vi + 1]]
+          writeStructure(volumes, '卷已下移')
+        } else if (act === 'vol-del') {
+          if (!confirm(`删除卷「${volumes[vi].title}」？卷内章节会保留并移到前面。`)) return
+          const removed = volumes.splice(vi, 1)[0]
+          if (volumes.length) volumes[0].chapters = (removed.chapters || []).concat(volumes[0].chapters || [])
+          else volumes.push({ title: '', implicit: true, chapters: removed.chapters || [] })
+          writeStructure(volumes, '卷已删除，章节已保留')
+        }
+        return
+      }
+      if (!volumes[vi] || !volumes[vi].chapters[ci]) return
+      const chs = volumes[vi].chapters
+      if (act === 'jump') {
+        const node = nodeAt(vi, ci)
+        if (node) jumpToNode(node)
+        return
+      }
+      if (act === 'up' && ci > 0) {
+        ;[chs[ci - 1], chs[ci]] = [chs[ci], chs[ci - 1]]
+        writeStructure(volumes, '已上移')
+      } else if (act === 'down' && ci < chs.length - 1) {
+        ;[chs[ci + 1], chs[ci]] = [chs[ci], chs[ci + 1]]
+        writeStructure(volumes, '已下移')
+      } else if (act === 'del') {
+        if (!confirm(`删除章节「${chs[ci].title}」？正文会并入相邻章节。`)) return
+        const removed = chs.splice(ci, 1)[0]
+        if (chs.length) {
+          const target = ci > 0 ? chs[ci - 1] : chs[0]
+          target.text = ((target.text || '') + '\n\n' + (removed.text || '')).trim()
+        } else {
+          // 卷内章节删空：把正文暂存为卷的隐式正文
+          chs.push({ title: '正文', text: removed.text || '' })
+        }
+        writeStructure(volumes, '章节已删除，正文已保留')
+      }
+    })
+  })
+}
+
+function addChapter() {
+  const volumes = splitStructure(getContent())
+  const target = volumes[volumes.length - 1] || { title: '', implicit: true, chapters: [] }
+  if (!volumes.length) volumes.push(target)
+  target.chapters.push({ title: `第 ${target.chapters.length + 1} 章`, text: '' })
+  writeStructure(volumes, '已新增章节')
+  const nodes = findStructure(getContent())
+  const last = nodes.filter((n) => n.type === 'ch').pop()
+  if (last) jumpToNode(last)
+}
+
+function addVolume() {
+  const volumes = splitStructure(getContent())
+  volumes.push({ title: `第 ${volumes.filter((v) => !v.implicit).length + 1} 卷`, chapters: [{ title: '第 1 章', text: '' }] })
+  writeStructure(volumes, '已新增卷')
+}
+
+/* ---------- Tab: 图片管理 ---------- */
+
+function renderImageList() {
+  if (!els.imageList) return
+  const content = getContent()
+  const imgs = state.currentImages || {}
+  const tokens = Array.from(content.matchAll(/⟦IMG:([^⟧]+)⟧/g)).map((m) => m[1])
+  const used = new Set(tokens)
+  const allNames = Array.from(new Set([...Object.keys(imgs), ...tokens]))
+  els.imageList.innerHTML = ''
+  if (!allNames.length) {
+    els.imageList.innerHTML = '<div class="empty-hint">这本书还没有图片。导入带图的 EPUB 会出现在这里。</div>'
+    return
+  }
+  for (const name of allNames) {
+    const dataUrl = imgs[name]
+    const usedCount = tokens.filter((t) => t === name).length
+    const row = document.createElement('div')
+    row.className = 'image-item'
+    const thumb = dataUrl
+      ? `<img class="image-thumb" src="${dataUrl}" alt="${escapeHtml(name)}" />`
+      : '<div class="image-thumb image-missing">缺</div>'
+    row.innerHTML = `
+      ${thumb}
+      <div class="image-meta">
+        <input class="image-name" data-name="${escapeHtml(name)}" value="${escapeHtml(name)}" aria-label="图片名" />
+        <div class="image-sub">${usedCount ? `正文引用 ${usedCount} 处` : '<span class="image-unused">未被引用</span>'}${dataUrl ? '' : ' · 数据缺失'}</div>
+      </div>
+      <div class="outline-ops">
+        <button class="outline-op outline-del" data-act="img-del" data-name="${escapeHtml(name)}" title="删除图片">✕</button>
+      </div>
+    `
+    els.imageList.appendChild(row)
+  }
+  els.imageList.querySelectorAll('.image-name').forEach((input) => {
+    input.addEventListener('change', () => {
+      renameImage(input.dataset.name, input.value.trim())
+    })
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur() } })
+  })
+  els.imageList.querySelectorAll('[data-act="img-del"]').forEach((btn) => {
+    btn.addEventListener('click', () => deleteImage(btn.dataset.name))
+  })
+}
+
+function safeImageName(name) {
+  return (name || 'image').replace(/[⟦⟧\/\\]/g, '_').slice(0, 80) || 'image'
+}
+
+function renameImage(oldName, newNameRaw) {
+  const newName = safeImageName(newNameRaw)
+  if (!newName || newName === oldName) { renderImageList(); return }
+  const imgs = state.currentImages || {}
+  if (imgs[newName] && newName !== oldName) { toast('已有同名图片'); renderImageList(); return }
+  state.isLoading = true
+  let text = getContent()
+  text = text.split(`⟦IMG:${oldName}⟧`).join(`⟦IMG:${newName}⟧`)
+  setContent(text)
+  state.isLoading = false
+  if (imgs[oldName]) {
+    const next = {}
+    for (const [k, v] of Object.entries(imgs)) next[k === oldName ? newName : k] = v
+    state.currentImages = next
+  }
+  state.dirty = true
+  saveCurrent(true)
+  renderImageList()
+  toast('图片已重命名')
+}
+
+function deleteImage(name) {
+  if (!confirm(`删除图片「${name}」？正文中对应的占位也会移除。`)) return
+  state.isLoading = true
+  let text = getContent()
+  text = text.split(`⟦IMG:${name}⟧`).join('')
+  setContent(text)
+  state.isLoading = false
+  if (state.currentImages) {
+    const next = { ...state.currentImages }
+    delete next[name]
+    state.currentImages = next
+  }
+  state.dirty = true
+  saveCurrent(true)
+  renderImageList()
+  updateStats()
+  toast('图片已删除')
+}
+
+/* ---------- Tab: 阅读信息 ---------- */
+
+function renderReadingStats() {
+  if (!els.readingStats) return
+  const s = readingStats(getContent())
+  const hour = Math.floor(s.minutes / 60)
+  const min = s.minutes % 60
+  const timeText = hour ? `${hour} 小时 ${min} 分钟` : `${min} 分钟`
+  els.readingStats.innerHTML = `
+    <div class="stat-cards">
+      <div class="stat-card"><div class="stat-card-num">${s.chars}</div><div class="stat-card-label">总字数</div></div>
+      <div class="stat-card"><div class="stat-card-num">${s.chapters}</div><div class="stat-card-label">章节数</div></div>
+      <div class="stat-card"><div class="stat-card-num">${s.volumes}</div><div class="stat-card-label">卷数</div></div>
+      <div class="stat-card"><div class="stat-card-num">${timeText}</div><div class="stat-card-label">预计阅读</div></div>
+    </div>
+    <div class="stat-hint">按中文约 400 字/分钟估算，仅供参考。</div>
+    <div class="stat-chapter-title">各章字数</div>
+    <div class="stat-chapters">
+      ${s.volumeList.map((v) => {
+        const vhead = !v.implicit && v.title ? `<div class="stat-vol">${escapeHtml(v.title)} · ${v.chars} 字</div>` : ''
+        const chs = v.chapters.map((c, i) => `<div class="stat-chapter-row"><span>${escapeHtml(c.title || '正文')}</span><b>${c.chars} 字</b></div>`).join('')
+        return vhead + chs
+      }).join('')}
+    </div>
+  `
+}
+
+/* ---------- Tab: 元数据 ---------- */
+
+function renderMetaForm() {
+  if (!els.metaTitle) return
+  const m = state.currentMeta || {}
+  els.metaTitle.value = m.titleOverride || els.title.value || ''
+  els.metaAuthor.value = m.author || ''
+  els.metaDescription.value = m.description || ''
+  const imgs = state.currentImages || {}
+  els.metaCover.innerHTML = '<option value="">不设置封面</option>' +
+    Object.keys(imgs).map((n) => `<option value="${escapeHtml(n)}"${m.cover === n ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('')
+}
+
+function saveMeta() {
+  state.currentMeta = {
+    ...(state.currentMeta || {}),
+    titleOverride: els.metaTitle.value.trim(),
+    author: els.metaAuthor.value.trim(),
+    description: els.metaDescription.value.trim(),
+    cover: els.metaCover.value,
+  }
+  state.dirty = true
+  saveCurrent(true)
+  toast('元数据已保存')
+}
+
+/* ---------- Tab 切换与面板 ---------- */
+
+function switchBookTab(tab) {
+  const map = { outline: els.tabOutline, images: els.tabImages, info: els.tabInfo, meta: els.tabMeta }
+  for (const [k, btn] of Object.entries(map)) {
+    if (btn) btn.classList.toggle('active', k === tab)
+  }
+  if (els.bookOutlinePane) els.bookOutlinePane.hidden = tab !== 'outline'
+  if (els.bookImagesPane) els.bookImagesPane.hidden = tab !== 'images'
+  if (els.bookInfoPane) els.bookInfoPane.hidden = tab !== 'info'
+  if (els.bookMetaPane) els.bookMetaPane.hidden = tab !== 'meta'
+  refreshBookPane()
+}
+
+function refreshBookPane() {
+  // 按当前激活的 Tab 刷新，避免数据不同步
+  const active = els.tabImages?.classList.contains('active') ? 'images'
+    : els.tabInfo?.classList.contains('active') ? 'info'
+    : els.tabMeta?.classList.contains('active') ? 'meta' : 'outline'
+  if (active === 'images') renderImageList()
+  else if (active === 'info') renderReadingStats()
+  else if (active === 'meta') renderMetaForm()
+  else renderToc()
+}
+
+function openTocSheet() {
+  if (document.body.classList.contains('fullscreen')) exitFullscreen()
+  switchBookTab('outline')
+  els.tocSheet.classList.add('open')
+  els.tocMask.classList.add('show')
+  els.tocSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeTocSheet() {
+  els.tocSheet.classList.remove('open')
+  els.tocMask.classList.remove('show')
+  els.tocSheet.setAttribute('aria-hidden', 'true')
+}
+
+/* ---------- 码字目标与统计 ---------- */
+
+function updateGoalUI() {
+  if (!els.goalToday) return
+  const snap = goal.getGoalSnapshot()
+  els.goalToday.textContent = String(snap.today)
+  els.goalTargetText.textContent = String(snap.target)
+  els.goalPercent.textContent = snap.percent + '%'
+  els.goalStreak.textContent = String(snap.streak)
+  els.goalWritten.textContent = String(snap.today)
+  if (els.statGoal) {
+    els.statGoal.textContent = `码字 ${snap.today}/${snap.target}`
+    els.statGoal.classList.toggle('goal-done', snap.today >= snap.target)
+  }
+  // 进度环：conic-gradient
+  if (els.goalRing) {
+    els.goalRing.style.background = `conic-gradient(var(--accent) ${snap.percent * 3.6}deg, var(--border) 0deg)`
+  }
+  if (els.goalWeek) renderGoalWeek(snap.week)
+}
+
+function renderGoalWeek(week) {
+  const max = Math.max(1, ...week.map((d) => d.count))
+  els.goalWeek.innerHTML = week
+    .map(
+      (d) => `<div class="goal-week-col" title="${d.key} · ${d.count} 字">
+        <div class="goal-week-bar" style="height:${Math.max(3, Math.round((d.count / max) * 100))}%"></div>
+        <div class="goal-week-label">${d.label}</div>
+      </div>`
+    )
+    .join('')
+}
+
+function openGoalSheet() {
+  if (document.body.classList.contains('fullscreen')) exitFullscreen()
+  const snap = goal.getGoalSnapshot()
+  els.goalInput.value = String(snap.target)
+  updateGoalUI()
+  els.goalSheet.classList.add('open')
+  els.goalMask.classList.add('show')
+  els.goalSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeGoalSheet() {
+  els.goalSheet.classList.remove('open')
+  els.goalMask.classList.remove('show')
+  els.goalSheet.setAttribute('aria-hidden', 'true')
+}
+
+function saveGoalTarget() {
+  const n = goal.setTarget(els.goalInput.value)
+  els.goalInput.value = String(n)
+  updateGoalUI()
+  toast(`每日目标已设为 ${n} 字`)
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme')
+  const next = current === 'dark' ? 'light' : 'dark'
+  document.documentElement.setAttribute('data-theme', next)
+  localStorage.setItem('wzgf-theme', next)
+  els.btnTheme.textContent = next === 'dark' ? '☀️' : '🌙'
+}
+
+function openDrawer() {
+  renderDocList()
+  els.drawer.classList.add('open')
+  els.drawerMask.classList.add('show')
+  els.drawer.setAttribute('aria-hidden', 'false')
+}
+
+function closeDrawer() {
+  els.drawer.classList.remove('open')
+  els.drawerMask.classList.remove('show')
+  els.drawer.setAttribute('aria-hidden', 'true')
+}
+
+let toastTimer
+function toast(msg) {
+  let el = $('.toast')
+  if (!el) {
+    el = document.createElement('div')
+    el.className = 'toast'
+    document.body.appendChild(el)
+  }
+  el.textContent = msg
+  el.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1800)
+}
+
+function bindEvents() {
+  els.title.addEventListener('input', () => markDirty())
+  els.btnNew.addEventListener('click', newDoc)
+  els.btnSave.addEventListener('click', () => saveCurrent(false))
+  els.btnExport.addEventListener('click', doExport)
+  els.btnTheme.addEventListener('click', toggleTheme)
+  els.btnDocs.addEventListener('click', openDrawer)
+  els.btnCloseDrawer.addEventListener('click', closeDrawer)
+  els.drawerMask.addEventListener('click', closeDrawer)
+  els.btnOpen.addEventListener('click', () => els.fileInput.click())
+  els.fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]))
+  els.btnEncoding.addEventListener('click', openEncodingSheet)
+  els.btnCloseEncoding.addEventListener('click', closeEncodingSheet)
+  els.encodingMask.addEventListener('click', closeEncodingSheet)
+  els.btnFontMinus.addEventListener('click', () => changeFontSize(-FONT_STEP))
+  els.btnFontPlus.addEventListener('click', () => changeFontSize(FONT_STEP))
+  els.btnFullscreen.addEventListener('click', toggleFullscreen)
+  els.fsBtnMinus.addEventListener('click', () => changeFontSize(-FONT_STEP))
+  els.fsBtnPlus.addEventListener('click', () => changeFontSize(FONT_STEP))
+  els.fsBtnExit.addEventListener('click', exitFullscreen)
+  els.editor.addEventListener('click', showFsToolbar)
+  document.addEventListener('keydown', (e) => {
+    // Ctrl/Cmd+F：统一交给我们的按钮逻辑（CodeMirror searchKeymap 也会响应，双保险）
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
+      e.preventDefault()
+      toggleSearch()
+      return
+    }
+    if (e.key !== 'Escape') return
+    // 查找面板打开时，Esc 交给 CodeMirror 关闭它，不联动退出全屏
+    const searchPanel = document.querySelector('.cm-search')
+    if (searchPanel) return
+    // 依次关闭打开的底部面板
+    if (els.goalSheet.classList.contains('open')) { closeGoalSheet(); return }
+    if (els.tocSheet.classList.contains('open')) { closeTocSheet(); return }
+    if (els.trashSheet.classList.contains('open')) { closeTrashSheet(); return }
+    if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
+    if (els.encodingSheet.classList.contains('open')) { closeEncodingSheet(); return }
+    if (document.body.classList.contains('fullscreen')) {
+      e.preventDefault()
+      exitFullscreen()
+    }
+  })
+  // Android 物理返回键：优先关闭面板，其次退出全屏
+  window.addEventListener('popstate', () => {
+    if (els.goalSheet.classList.contains('open')) { closeGoalSheet(); return }
+    if (els.tocSheet.classList.contains('open')) { closeTocSheet(); return }
+    if (els.trashSheet.classList.contains('open')) { closeTrashSheet(); return }
+    if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
+    if (document.body.classList.contains('fullscreen')) exitFullscreen()
+  })
+  els.btnBackups.addEventListener('click', () => { closeDrawer(); switchBackupTab('version'); els.backupSheet.classList.add('open'); els.backupMask.classList.add('show'); els.backupSheet.setAttribute('aria-hidden', 'false') })
+  els.btnCloseBackup.addEventListener('click', closeBackupSheet)
+  els.backupMask.addEventListener('click', closeBackupSheet)
+  els.tabVersion.addEventListener('click', () => switchBackupTab('version'))
+  els.tabLibrary.addEventListener('click', () => switchBackupTab('library'))
+  els.btnBackupExport.addEventListener('click', doBackupExport)
+  els.btnBackupImport.addEventListener('click', () => els.restoreInput.click())
+  els.restoreInput.addEventListener('change', (e) => doBackupImport(e.target.files[0]))
+  // 回收站
+  els.btnTrash.addEventListener('click', openTrashSheet)
+  els.btnCloseTrash.addEventListener('click', closeTrashSheet)
+  els.trashMask.addEventListener('click', closeTrashSheet)
+  els.btnTrashEmpty.addEventListener('click', async () => {
+    if (!confirm('清空回收站？里面的文档将永久删除，不可恢复。')) return
+    const n = await db.emptyTrash()
+    renderTrashList()
+    toast(`已清空 ${n} 篇`)
+  })
+  // EPUB 合并
+  els.btnMergeEpub.addEventListener('click', () => els.mergeInput.click())
+  els.mergeInput.addEventListener('change', (e) => handleMergeEpub(e.target.files))
+  // 查找替换
+  els.btnFind.addEventListener('click', toggleSearch)
+  if (els.fsBtnFind) els.fsBtnFind.addEventListener('click', toggleSearch)
+  // 书籍管理（大纲/图片/信息/元数据）
+  if (els.statToc) {
+    els.statToc.addEventListener('click', openTocSheet)
+    els.btnCloseToc.addEventListener('click', closeTocSheet)
+    els.tocMask.addEventListener('click', closeTocSheet)
+    if (els.btnOutlineAdd) els.btnOutlineAdd.addEventListener('click', addChapter)
+    if (els.btnOutlineAddVol) els.btnOutlineAddVol.addEventListener('click', addVolume)
+    if (els.tabOutline) els.tabOutline.addEventListener('click', () => switchBookTab('outline'))
+    if (els.tabImages) els.tabImages.addEventListener('click', () => switchBookTab('images'))
+    if (els.tabInfo) els.tabInfo.addEventListener('click', () => switchBookTab('info'))
+    if (els.tabMeta) els.tabMeta.addEventListener('click', () => switchBookTab('meta'))
+    if (els.btnMetaSave) els.btnMetaSave.addEventListener('click', saveMeta)
+  }
+  // 码字目标
+  if (els.statGoal) {
+    els.statGoal.addEventListener('click', openGoalSheet)
+    els.btnCloseGoal.addEventListener('click', closeGoalSheet)
+    els.goalMask.addEventListener('click', closeGoalSheet)
+    els.btnGoalSave.addEventListener('click', saveGoalTarget)
+    els.goalInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveGoalTarget() }
+    })
+  }
+  window.addEventListener('beforeunload', (e) => {
+    if (state.dirty) {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.dirty) saveCurrent(true)
+  })
+}
+
+async function boot() {
+  if (localStorage.getItem('wzgf-theme') === 'dark') {
+    document.documentElement.setAttribute('data-theme', 'dark')
+    els.btnTheme.textContent = '☀️'
+  }
+  initEditor()
+  bindEvents()
+  updateFontSizeUI()
+  try { await db.clearExpiredTrash() } catch { /* ignore */ }
+  updateGoalUI()
+  const docs = await db.listDocs()
+  if (docs.length) await openDoc(docs[0].id)
+  else await newDoc()
+  updateStats()
+  updateTocButton()
+}
+
+boot()

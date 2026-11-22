@@ -1,0 +1,32 @@
+{
+  "results": [
+    "PASS  EPUB 导入含章节标记 — ⟦CH:序章⟧序章正文，关键词孙悟空出现在这里。⟦CH:第一章⟧第一章正文，继续讲故事。⟦IMG:pic.png⟧",
+    "PASS  EPUB 导入含图片占位",
+    "PASS  EPUB 正文载入",
+    "PASS  目录按钮显示章数 — 大纲 2",
+    "PASS  目录按钮可用",
+    "PASS  图片 base64 存入数据库",
+    "PASS  点击目录打开面板",
+    "PASS  目录列出 2 章 — 2",
+    "PASS  点章节跳转后面板关闭",
+    "PASS  跳转到第二章位置 — 第一章正文，继续讲故事。⟦IMG:pic.png⟧",
+    "PASS  点查找打开搜索面板",
+    "PASS  搜索框接收输入 — 孙悟空",
+    "PASS  回车后关键词高亮匹配 — matches=1",
+    "PASS  关闭查找面板",
+    "PASS  点击码字打开面板",
+    "PASS  目标保存为 5000 — 5000",
+    "PASS  状态栏显示新目标 — 码字 96/5000",
+    "PASS  码字统计今日字数增加 — 112",
+    "PASS  周统计显示 7 天 — 7",
+    "PASS  连续打卡天数显示 — 1",
+    "PASS  导出产生 EPUB 文件 — _e2e_adv_book.epub",
+    "PASS  导出含 2 章节文件 — mimetype,META-INF/,META-INF/container.xml,OEBPS/,OEBPS/chapter1.xhtml,OEBPS/images/,OEBPS/images/pic.png,OEBPS/chapter2.xhtml,OEBPS/content.opf,OEBPS/toc.ncx",
+    "PASS  导出含图片文件 — mimetype,META-INF/,META-INF/container.xml,OEBPS/,OEBPS/chapter1.xhtml,OEBPS/images/,OEBPS/images/pic.png,OEBPS/chapter2.xhtml,OEBPS/content.opf,OEBPS/toc.ncx",
+    "PASS  导出章节正文正确",
+    "PASS  导出正文还原 img 标签 — <?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE html>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"zh-CN\">\n<head><title>第一章</title><meta charset=\"utf-8\"/></head>\n<body>\n<h1>第一章</h1>\n<p>码字测试新增一百字ABCDEFG第一章正文，继续讲故事。<img src=\"images/pic.png\" alt=\"pic.png\"/></p>\n</body>\n</html>",
+    "PASS  字号控件仍在（回归）",
+    "PASS  全屏按钮仍在（回归）"
+  ],
+  "failed": 0
+}
