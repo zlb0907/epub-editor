@@ -3,8 +3,9 @@
 手机端 EPUB / TXT / Markdown 文字编辑工具。主打「手机上能改 EPUB 正文」。
 
 - 产品名称：**EPUB 编辑器**
-- 当前版本：**V1.10.0**（versionCode 2；V1.9 全部功能 + 在线强制更新；历史 V1.6~V1.9 见下）
+- 当前版本：**V1.11.0**（versionCode 3；V1.10 全部功能 + 正式签名/完整性校验/JS 混淆；历史 V1.6~V1.10 见下）
 - **在线强制更新**：冷启动检查云端版本，发现新版且 `force=true` 时弹不可取消的门，未更新不能用；断网/站点休眠自动放行。部署见 `在线更新-部署说明.md`
+- **防破解 L1+L2+L3**：release 正式签名（密钥不进仓库）、启动时校验签名指纹与 assets SHA-256、打包后混淆应用 JS。校验不通过只警告并转只读，不闪退；详见下方「防破解」一节
 - 包名：`com.epub.editor`
 - 技术栈：Web（CodeMirror 6 + IndexedDB + JSZip）+ Capacitor 打包安卓
 
@@ -112,7 +113,7 @@ npx cap sync android
 2. 选 `APK`，点 Next
 3. 第一次使用需要创建密钥库（Key store）：
    - 点 `Create new...`
-   - Key store path：选一个安全的位置，比如 `D:\EPUB编辑器-密钥\epubeditor.jks`，记住这个路径和密码
+   - Key store path：选一个安全的位置，比如 `D:\epub-editor-keys\epubeditor.jks`，记住这个路径和密码
    - Password：设置一个密码（务必记牢，丢了没法更新应用）
    - Key：Alias 填 `epubeditor`，密码同上，有效期填 10000 天，其余随便填
    - 点 OK
@@ -141,9 +142,9 @@ npx cap sync android
 - 首次打开：选择 `Open` 打开项目里的 `android` 文件夹；所需组件已配好，不会占 C 盘
 
 **最快的打包方式（推荐，零基础无需打开 Android Studio）：**
-双击项目根目录的 `一键打包APK.bat`，它会自动编译并把 APK 放到项目根目录的 `EPUB编辑器-debug.apk`。已实测打包成功，Gradle 依赖已缓存，之后打包通常 1-2 分钟。
+双击项目根目录的 `一键打包APK.bat`，它会自动完成：版本号同步 → 构建网页 → L3 混淆 → 资源同步 → L2 生成 Integrity.java → release 签名编译 → 生成更新清单 → 输出 `EPUB编辑器.apk`。Gradle 依赖已缓存，之后打包通常 2-3 分钟。首次使用需先按下节配置 release 密钥。
 
-> ✅ 已产出可安装包：`EPUB编辑器-debug.apk`（约 4.3MB，包名 com.epub.editor，V1.6），传到手机即可安装试用。
+> ✅ 正式发版产物：`EPUB编辑器.apk`（release 签名，包名 com.epub.editor，V1.11），传到手机即可安装；旧 debug 版必须先卸载。
 
 **关键：为什么单独装了 JDK 17**
 Android Studio 2026.2 自带的是 JDK 25，但 Gradle 8.2.1 不认识 JDK 25 的字节码（会报 `Unsupported class file major version 69`）。所以另外装了 `D:\Android\jdk-17\`，打包时用它编译。一键脚本已自动指向 JDK 17，你无需操心。
@@ -177,6 +178,8 @@ Android Studio 2026.2 自带的是 JDK 25，但 Gradle 8.2.1 不认识 JDK 25 �
 ├── capacitor.config.json   安卓打包配置（包名、应用名）
 ├── version.json            版本号唯一真源（code/name/notes/force）
 ├── build-update.mjs        打包时同步版本号 + 生成更新清单
+├── obfuscate.mjs           L3：混淆应用 JS（不动 Capacitor 插件块）
+├── build-integrity.mjs     L2：生成签名指纹 + assets 哈希常量
 ├── publish/                打包自动生成：update.json + EpubEditor.apk（上传到云端）
 ├── 在线更新-部署说明.md     云端 /epub/ 路由与发版步骤
 ├── src/
@@ -189,6 +192,38 @@ Android Studio 2026.2 自带的是 JDK 25，但 Gradle 8.2.1 不认识 JDK 25 �
 ```
 
 ---
+
+## 五点五、防破解（L1 + L2 + L3）
+
+**L1 正式签名（一次性）**：用 JDK 的 keytool 生成密钥，只放本机、绝不进 git：
+
+```
+mkdir "D:\epub-editor-keys"
+"D:\Android\jdk-17\bin\keytool.exe" -genkeypair -v -keystore "D:\epub-editor-keys\epubeditor.jks" -alias epubeditor -keyalg RSA -keysize 2048 -validity 10000
+```
+
+然后在 `android/local.properties`（已被 gitignore）追加四行：
+
+```
+epub.keystore.file=D:/epub-editor-keys/epubeditor.jks
+epub.keystore.password=你的库密码
+epub.key.alias=epubeditor
+epub.key.password=你的库密码
+```
+
+⚠️ 密钥丢了就永远无法再用同一签名升级。把 `.jks` 和密码**离线备份两份**。换机器打包必须先放回同一个 jks，否则变成另一个应用。
+
+**L2 完整性校验**：`build-integrity.mjs` 在打包期读取密钥证书指纹 + 对所有 assets 算 SHA-256，写进 `Integrity.java`（已 gitignore）。启动时比对；不一致则禁用 WebView 并弹警告，用户可选退出或「只读继续」（保存/导入/导出被禁用，整库备份导出保留用于救数据）。取不到签名信息时放行，避免冷门 ROM 误伤。
+
+**L3 JS 混淆**：`obfuscate.mjs` 只混淆应用主包，`web-*.js`（Capacitor 插件块）保持原样，并从 export 名单生成 `reservedNames`，防止跨块 import 断掉。
+
+**升级注意**：旧版是 debug 签名，升到 1.11 前必须**先卸载旧版**（签名不同无法覆盖），本地书库在 IndexedDB 里，卸载会清掉——先用「整库备份」导出 JSON，装完再导入。
+
+验证命令：
+
+```
+"D:\ad\build-tools\34.0.0\apksigner.bat" verify --print-certs "EPUB编辑器.apk"
+```
 
 ## 六、下一步（V1.5 变现功能）
 

@@ -30,7 +30,7 @@ const V = JSON.parse(fs.readFileSync(path.join(HERE, 'version.json'), 'utf8'))
 const gradle = fs.readFileSync(path.join(HERE, 'android/app/build.gradle'), 'utf8')
 check('build.gradle versionCode = version.json.code', gradle.includes(`versionCode ${V.code}`))
 check('build.gradle versionName = version.json.name', gradle.includes(`versionName "${V.name}"`))
-check('code 已升到 2', V.code === 2, String(V.code))
+check('code 已升到 2 以上', V.code >= 2, String(V.code))
 check('force 为 true', V.force === true, String(V.force))
 
 const manifestPath = path.join(HERE, 'publish', 'update.json')

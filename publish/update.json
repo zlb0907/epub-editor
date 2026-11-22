@@ -1,1 +1,1 @@
-{"code":2,"name":"1.10.0","notes":"新增在线更新：启动会检查新版本，未更新将无法继续使用。覆盖安装不会清空本地书库。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"e36d50dc44c04ed9b5f9d72c7ec617467f8faab8da8ac9a4879cd2a4f7c7b6a8","fallback_url":"","min_android":22,"force":true}
+{"code":3,"name":"1.11.0","notes":"安全加固：正式签名 + 启动完整性校验 + JS 混淆。从旧 debug 版升级需先卸载旧版，本地书库不会清空。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"69f4836ec19f0a57504af7f94670d048c9814da391708bf6dc709d2feb4380f5","fallback_url":"","min_android":22,"force":true}

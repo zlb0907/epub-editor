@@ -3,6 +3,10 @@ package com.epub.editor;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -28,6 +32,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 public class MainActivity extends BridgeActivity {
     /* ================= 用其他应用打开（.epub/.txt/.md） ================= */
@@ -49,10 +55,20 @@ public class MainActivity extends BridgeActivity {
     private AlertDialog gateDialog = null;
     private String fuName = "", fuNotes = "", fuUrl = "", fuSha = "";
 
+    /* ================= L2 完整性自检 =================
+       打包期由 build-integrity.mjs 把官方签名指纹与 assets 的 SHA-256 写进 Integrity.java；
+       DEV 构建自动跳过。检测到篡改不闪退：先禁用 WebView 弹不可忽略警告，用户可选退出，
+       或「只读继续」——注入标记挡住保存/导入/导出入口，整库备份导出保留用于救数据。 */
+    private boolean integrityBad = false;
+    private String integrityDetail = "";
+    private boolean integrityAcknowledged = false;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        checkIntegrity(); // 必须在 super 之前：此时 WebView 还没加载页面
         super.onCreate(savedInstanceState);
         handleIncoming(getIntent(), true);
+        if (integrityBad) showIntegrityGate();
         startupUpdateCheck(); // 冷启动强制更新门：联网失败不阻塞
     }
 
@@ -73,6 +89,133 @@ public class MainActivity extends BridgeActivity {
         }
         // 取消系统安装器 / 权限页不能绕过更新门
         if (forceUpdate && !gateShown) showForceGate();
+        if (integrityBad && integrityAcknowledged) injectReadonly();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* L2 完整性                                                           */
+    /* ------------------------------------------------------------------ */
+
+    private void checkIntegrity() {
+        if (!Integrity.enabled()) return;
+        if (!signatureMatches()) {
+            integrityBad = true;
+            integrityDetail = "签名指纹与官方版本不一致";
+            return;
+        }
+        String bad = verifyAssets();
+        if (bad != null) {
+            integrityBad = true;
+            integrityDetail = "资源文件被修改：" + bad;
+        }
+    }
+
+    private boolean signatureMatches() {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(),
+                        PackageManager.GET_SIGNING_CERTIFICATES);
+                SigningInfo si = pi.signingInfo;
+                Signature[] sigs = (si == null) ? null : si.getApkContentsSigners();
+                if (sigs == null || sigs.length == 0) return true; // 取不到就放行，避免误伤
+                for (Signature s : sigs)
+                    if (Integrity.SIGNATURE_SHA256.equalsIgnoreCase(hex(md.digest(s.toByteArray())))) return true;
+                return false;
+            }
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_SIGNATURES);
+            if (pi.signatures == null || pi.signatures.length == 0) return true;
+            for (Signature s : pi.signatures)
+                if (Integrity.SIGNATURE_SHA256.equalsIgnoreCase(hex(md.digest(s.toByteArray())))) return true;
+            return false;
+        } catch (Exception e) {
+            Log.w("EpubEditor", "signature check skipped", e);
+            return true;
+        }
+    }
+
+    /** 返回被改动的 assets 路径；校验不可用或全部通过返回 null。 */
+    private String verifyAssets() {
+        ZipFile zip = null;
+        try {
+            zip = new ZipFile(getApplicationInfo().sourceDir);
+            for (String item : Integrity.ASSET_HASHES.split(";")) {
+                int p = item.lastIndexOf(':');
+                if (p < 0) continue;
+                String name = item.substring(0, p);
+                String want = item.substring(p + 1);
+                ZipEntry e = zip.getEntry(name);
+                if (e == null) return name;
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                InputStream in = zip.getInputStream(e);
+                try {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+                } finally {
+                    in.close();
+                }
+                if (!want.equalsIgnoreCase(hex(md.digest()))) return name;
+            }
+        } catch (Exception e) {
+            Log.w("EpubEditor", "asset check skipped", e);
+            return null;
+        } finally {
+            if (zip != null) try { zip.close(); } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    private void showIntegrityGate() {
+        if (isFinishing() || gateShown) return;
+        gateShown = true;
+        setWebViewEnabled(false);
+        String msg = "应用完整性校验未通过：" + integrityDetail
+                + "。\n\n你的书库数据仍在本机，不会被清除。继续使用可能读到被第三方改过的代码。";
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        b.setTitle("校验未通过");
+        b.setMessage(msg);
+        b.setCancelable(false);
+        b.setNegativeButton("退出应用", (d, w) -> finishAffinity());
+        b.setPositiveButton("只读继续", (d, w) -> {
+            integrityAcknowledged = true;
+            setWebViewEnabled(true);
+            injectReadonly();
+        });
+        AlertDialog dlg = b.create();
+        dlg.setCanceledOnTouchOutside(false);
+        dlg.setOnKeyListener((d, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                finishAffinity();
+                return true;
+            }
+            return false;
+        });
+        dlg.show();
+        gateDialog = dlg;
+    }
+
+    private void setWebViewEnabled(boolean on) {
+        try {
+            WebView web = getBridge().getWebView();
+            if (web != null) {
+                web.setEnabled(on);
+                web.setClickable(on);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** 页面加载有先后，延时注入 + 每次回到前台补一次，确保只读标记生效。 */
+    private void injectReadonly() {
+        if (!integrityAcknowledged) return;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            try {
+                WebView web = getBridge().getWebView();
+                if (web != null) web.evaluateJavascript(
+                        "window.__EPUB_TAMPERED__=true;document.body&&document.body.classList.add('integrity-readonly');"
+                                + "window.dispatchEvent(new Event('integrity-tampered'));", null);
+            } catch (Exception ignored) { }
+        }, 800);
     }
 
     /* ------------------------------------------------------------------ */

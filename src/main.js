@@ -17,6 +17,26 @@ import './style.css'
 
 const $ = (sel) => document.querySelector(sel)
 
+/* L2 完整性失败后的只读模式：原生层在 WebView 注入 window.__EPUB_TAMPERED__=true。
+   只挡写入/导入/导出入口；整库备份导出保留，方便用户把书库数据救出去。 */
+function applyReadonly() {
+  document.body.classList.add('integrity-readonly')
+  for (const id of ['btn-save', 'btn-export', 'btn-open', 'btn-new', 'btn-merge-epub',
+    'btn-backup-import', 'btn-image-add', 'btn-meta-save', 'btn-snippet-add',
+    'btn-outline-add', 'btn-outline-add-vol', 'btn-goal-save', 'btn-trash-empty']) {
+    const el = document.getElementById(id)
+    if (el) el.disabled = true
+  }
+}
+function isReadonly() { return window.__EPUB_TAMPERED__ === true }
+function readOnlyBlock() {
+  if (!isReadonly()) return false
+  toast('应用校验未通过，当前为只读模式')
+  return true
+}
+if (isReadonly()) applyReadonly()
+window.addEventListener('integrity-tampered', applyReadonly)
+
 // CodeMirror 搜索/替换面板内置文案汉化（EditorState.phrases）
 const CM_ZH_PHRASES = {
   'Find': '查找',
@@ -321,6 +341,7 @@ function markDirty() {
 }
 
 async function saveCurrent(silent = false) {
+  if (readOnlyBlock()) return false
   if (!state.currentId || !state.dirty) {
     if (!silent && state.currentId) toast('没有改动')
     return
@@ -598,6 +619,7 @@ function escapeHtml(s) {
 
 // 真正把解析结果写入文档库（乱码检测通过后调用）
 async function commitImport(parsed) {
+  if (readOnlyBlock()) return
   await saveCurrent(true)
   const doc = await db.createDoc({
     title: parsed.suggestedTitle || '导入的文档',
@@ -658,6 +680,7 @@ async function handleFile(file) {
 }
 
 async function doExport() {
+  if (readOnlyBlock()) return
   const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
   const content = getContent()
   await saveCurrent(true)
@@ -943,6 +966,7 @@ function closeBackupSheet() {
 /* ---------- EPUB 合并 ---------- */
 
 async function handleMergeEpub(files) {
+  if (readOnlyBlock()) return
   const list = Array.from(files || []).filter((f) => /\.epub$/i.test(f.name))
   if (list.length < 2) {
     toast('请至少选择两本 EPUB 文件')
@@ -1030,6 +1054,7 @@ async function doBackupExport() {
 }
 
 async function doBackupImport(file) {
+  if (readOnlyBlock()) return
   if (!file) return
   let data
   try {

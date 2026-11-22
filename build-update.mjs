@@ -32,7 +32,7 @@ function syncGradle() {
 }
 
 function publish() {
-  const apk = path.join(HERE, 'EPUB编辑器-debug.apk')
+  const apk = path.join(HERE, 'EPUB编辑器.apk')
   if (!fs.existsSync(apk)) {
     console.error('找不到 EPUB编辑器-debug.apk，请先完成打包')
     process.exit(1)
