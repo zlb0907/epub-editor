@@ -204,7 +204,7 @@ export async function exportAll() {
     try { settings[k] = localStorage.getItem(k) } catch { /* ignore */ }
   }
   return {
-    app: '文字工坊',
+    app: 'EPUB 编辑器',
     version: 1,
     exportedAt: Date.now(),
     docs,

@@ -758,7 +758,7 @@ async function doBackupExport() {
     const blob = new Blob([JSON.stringify(snap)], { type: 'application/json' })
     const d = new Date()
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`
-    const filename = `文字工坊备份-${stamp}.json`
+    const filename = `EPUB编辑器备份-${stamp}.json`
     const result = await exportFile(blob, filename)
     if (!result.cancelled) toast(`已备份 ${snap.docs.length} 篇文档 · ${fmtBytes(blob.size)}`)
   } catch (err) {
@@ -778,7 +778,7 @@ async function doBackupImport(file) {
     return
   }
   if (!data || !Array.isArray(data.docs)) {
-    toast('不是有效的文字工坊备份文件')
+    toast('不是有效的 EPUB 编辑器备份文件')
     return
   }
   const n = data.docs.length

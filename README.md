@@ -1,10 +1,10 @@
-# 文字工坊
+# EPUB 编辑器
 
 手机端 EPUB / TXT / Markdown 文字编辑工具。主打「手机上能改 EPUB 正文」。
 
-- 产品名称：**文字工坊**
+- 产品名称：**EPUB 编辑器**
 - 当前版本：**V1.6**（V1.5 全部功能 + EPUB 元数据编辑 + 多级目录(卷/章) + 图片可视化管理 + 阅读信息统计）
-- 包名：`com.wenzigongfang.editor`
+- 包名：`com.epub.editor`
 - 技术栈：Web（CodeMirror 6 + IndexedDB + JSZip）+ Capacitor 打包安卓
 
 ---
@@ -110,9 +110,9 @@ npx cap sync android
 2. 选 `APK`，点 Next
 3. 第一次使用需要创建密钥库（Key store）：
    - 点 `Create new...`
-   - Key store path：选一个安全的位置，比如 `D:\文字工坊-密钥\wenzigongfang.jks`，记住这个路径和密码
+   - Key store path：选一个安全的位置，比如 `D:\EPUB编辑器-密钥\epubeditor.jks`，记住这个路径和密码
    - Password：设置一个密码（务必记牢，丢了没法更新应用）
-   - Key：Alias 填 `wenzigongfang`，密码同上，有效期填 10000 天，其余随便填
+   - Key：Alias 填 `epubeditor`，密码同上，有效期填 10000 天，其余随便填
    - 点 OK
 4. 回到上一步，勾选 `Remember passwords`，点 Next
 5. Build type 选 `release`，点 Finish
@@ -122,7 +122,7 @@ npx cap sync android
 
 1. 把生成的 APK 文件（在 `android/app/release/` 目录，名为 `app-release.apk`）传到手机
 2. 手机上点开这个文件，系统提示「未知来源」时选择允许安装
-3. 安装完成，打开「文字工坊」
+3. 安装完成，打开「EPUB 编辑器」
 
 ### 常见问题
 
@@ -139,9 +139,9 @@ npx cap sync android
 - 首次打开：选择 `Open` 打开项目里的 `android` 文件夹；所需组件已配好，不会占 C 盘
 
 **最快的打包方式（推荐，零基础无需打开 Android Studio）：**
-双击项目根目录的 `一键打包APK.bat`，它会自动编译并把 APK 放到项目根目录的 `文字工坊-debug.apk`。已实测打包成功，Gradle 依赖已缓存，之后打包通常 1-2 分钟。
+双击项目根目录的 `一键打包APK.bat`，它会自动编译并把 APK 放到项目根目录的 `EPUB编辑器-debug.apk`。已实测打包成功，Gradle 依赖已缓存，之后打包通常 1-2 分钟。
 
-> ✅ 已产出可安装包：`文字工坊-debug.apk`（约 4.3MB，包名 com.wenzigongfang.editor，V1.6），传到手机即可安装试用。
+> ✅ 已产出可安装包：`EPUB编辑器-debug.apk`（约 4.3MB，包名 com.epub.editor，V1.6），传到手机即可安装试用。
 
 **关键：为什么单独装了 JDK 17**
 Android Studio 2026.2 自带的是 JDK 25，但 Gradle 8.2.1 不认识 JDK 25 的字节码（会报 `Unsupported class file major version 69`）。所以另外装了 `D:\Android\jdk-17\`，打包时用它编译。一键脚本已自动指向 JDK 17，你无需操心。

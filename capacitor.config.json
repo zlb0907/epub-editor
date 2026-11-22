@@ -1,13 +1,13 @@
 {
-  "appId": "com.wenzigongfang.editor",
-  "appName": "文字工坊",
+  "appId": "com.epub.editor",
+  "appName": "EPUB 编辑器",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"
   },
   "plugins": {
     "Filesystem": {
-      "group": "wenzigongfang"
+      "group": "epubeditor"
     }
   }
 }

@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title 文字工坊 - 一键打包 APK
+title EPUB 编辑器 - 一键打包 APK
 cd /d "%~dp0android"
 
 echo ============================================
-echo   文字工坊 - 一键打包 APK
+echo   EPUB 编辑器 - 一键打包 APK
 echo ============================================
 echo.
 
@@ -44,12 +44,12 @@ if %ERRORLEVEL% NEQ 0 (
 
 echo.
 echo [2/2] 构建成功！正在复制 APK 到项目根目录...
-copy /Y "app\build\outputs\apk\debug\app-debug.apk" "..\文字工坊-debug.apk" >nul
+copy /Y "app\build\outputs\apk\debug\app-debug.apk" "..\EPUB编辑器-debug.apk" >nul
 
 echo.
 echo ============================================
 echo   打包完成！
-echo   APK 位置：%~dp0文字工坊-debug.apk
+echo   APK 位置：%~dp0EPUB编辑器-debug.apk
 echo   把这个文件传到手机安装即可。
 echo ============================================
 echo.

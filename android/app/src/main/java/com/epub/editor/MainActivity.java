@@ -1,4 +1,4 @@
-package com.wenzigongfang.editor;
+package com.epub.editor;
 
 import com.getcapacitor.BridgeActivity;
 

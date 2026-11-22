@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">文字工坊</string>
-    <string name="title_activity_main">文字工坊</string>
-    <string name="package_name">com.wenzigongfang.editor</string>
-    <string name="custom_url_scheme">com.wenzigongfang.editor</string>
+    <string name="app_name">EPUB 编辑器</string>
+    <string name="title_activity_main">EPUB 编辑器</string>
+    <string name="package_name">com.epub.editor</string>
+    <string name="custom_url_scheme">com.epub.editor</string>
 </resources>
