@@ -20,7 +20,8 @@
         <button id="btn-export" class="icon-btn" title="导出">导出</button>
         <button id="btn-find" class="icon-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
         <button id="btn-theme" class="icon-btn" title="夜间模式">🌙</button>
-        <button id="btn-fullscreen" class="icon-btn" title="全屏编辑" aria-label="全屏编辑">⛶</button>
+        <button id="btn-book" class="icon-btn" title="书籍管理（大纲/图片/元数据）" aria-label="书籍管理">📖</button>
+        <button id="btn-fullscreen" class="icon-btn" title="全屏编辑（双击正文也可切换）" aria-label="全屏编辑">⛶</button>
         <button id="btn-docs" class="icon-btn" title="文档列表">☰</button>
       </div>
     </header>
@@ -40,15 +41,6 @@
 
     <main class="editor-wrap">
       <div id="editor"></div>
-      <!-- 全屏编辑时的悬浮工具条 -->
-      <div id="fs-toolbar" class="fs-toolbar" aria-hidden="true">
-        <button id="fs-btn-minus" class="fs-btn" title="缩小字号" aria-label="缩小字号">A−</button>
-        <span id="fs-font-size" class="fs-font-size">16</span>
-        <button id="fs-btn-plus" class="fs-btn" title="放大字号" aria-label="放大字号">A＋</button>
-        <button id="fs-btn-find" class="fs-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
-        <span class="fs-sep"></span>
-        <button id="fs-btn-exit" class="fs-btn fs-exit" title="退出全屏（Esc）" aria-label="退出全屏">⛶ 退出</button>
-      </div>
     </main>
 
     <footer class="statusbar">

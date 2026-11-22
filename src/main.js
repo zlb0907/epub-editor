@@ -67,18 +67,13 @@ const els = {
   btnFontPlus: $('#btn-font-plus'),
   fontSizeValue: $('#font-size-value'),
   btnFullscreen: $('#btn-fullscreen'),
-  fsToolbar: $('#fs-toolbar'),
-  fsBtnMinus: $('#fs-btn-minus'),
-  fsBtnPlus: $('#fs-btn-plus'),
-  fsFontSize: $('#fs-font-size'),
-  fsBtnExit: $('#fs-btn-exit'),
+  btnBook: $('#btn-book'),
   btnBackups: $('#btn-backups'),
   backupSheet: $('#backup-sheet'),
   backupMask: $('[data-role="backup-mask"]'),
   btnCloseBackup: $('#btn-close-backup'),
   backupList: $('#backup-list'),
   btnFind: $('#btn-find'),
-  fsBtnFind: $('#fs-btn-find'),
   statToc: $('#stat-toc'),
   statProgress: $('#stat-progress'),
   statGoal: $('#stat-goal'),
@@ -197,11 +192,8 @@ function fontTheme(size) {
 
 function updateFontSizeUI() {
   els.fontSizeValue.textContent = String(fontSize)
-  if (els.fsFontSize) els.fsFontSize.textContent = String(fontSize)
   els.btnFontMinus.disabled = fontSize <= FONT_MIN
   els.btnFontPlus.disabled = fontSize >= FONT_MAX
-  if (els.fsBtnMinus) els.fsBtnMinus.disabled = fontSize <= FONT_MIN
-  if (els.fsBtnPlus) els.fsBtnPlus.disabled = fontSize >= FONT_MAX
 }
 
 function changeFontSize(delta) {
@@ -247,6 +239,7 @@ function initEditor() {
       extensions: [
         EditorState.phrases.of(CM_ZH_PHRASES),
         basicSetup,
+        EditorView.lineWrapping, // 长行自动折行，手机上无需左右滑动
         keymap.of([indentWithTab]),
         keymap.of(searchKeymap),
         search({ top: true }),
@@ -1165,31 +1158,19 @@ function closeTrashSheet() {
 
 /* ---------- 全屏编辑 ---------- */
 
-let fsHideTimer = null
-function showFsToolbar() {
-  if (!document.body.classList.contains('fullscreen')) return
-  els.fsToolbar.classList.add('show')
-  clearTimeout(fsHideTimer)
-  fsHideTimer = setTimeout(() => els.fsToolbar.classList.remove('show'), 2200)
-}
-
 function enterFullscreen() {
   if (document.body.classList.contains('fullscreen')) return
   document.body.classList.add('fullscreen')
-  els.fsToolbar.setAttribute('aria-hidden', 'false')
-  els.btnFullscreen.title = '退出全屏编辑'
+  els.btnFullscreen.title = '退出全屏编辑（也可双击正文）'
   // 让 Android 返回键先退出全屏，而不是直接退出 App
   history.pushState({ wzgfFullscreen: true }, '')
-  showFsToolbar()
   view.focus()
 }
 
 function exitFullscreen() {
   if (!document.body.classList.contains('fullscreen')) return
   document.body.classList.remove('fullscreen')
-  els.fsToolbar.setAttribute('aria-hidden', 'true')
-  els.fsToolbar.classList.remove('show')
-  els.btnFullscreen.title = '全屏编辑'
+  els.btnFullscreen.title = '全屏编辑（也可双击正文）'
   // 若当前历史栈顶是我们压入的全屏标记，退一格（避免多余历史）
   if (history.state && history.state.wzgfFullscreen) history.back()
 }
@@ -2025,10 +2006,13 @@ function bindEvents() {
   els.btnFontMinus.addEventListener('click', () => changeFontSize(-FONT_STEP))
   els.btnFontPlus.addEventListener('click', () => changeFontSize(FONT_STEP))
   els.btnFullscreen.addEventListener('click', toggleFullscreen)
-  els.fsBtnMinus.addEventListener('click', () => changeFontSize(-FONT_STEP))
-  els.fsBtnPlus.addEventListener('click', () => changeFontSize(FONT_STEP))
-  els.fsBtnExit.addEventListener('click', exitFullscreen)
-  els.editor.addEventListener('click', showFsToolbar)
+  if (els.btnBook) els.btnBook.addEventListener('click', openTocSheet)
+  // 双击正文切换全屏（Android WebView 的 dblclick 在 viewport 禁缩放下可用）
+  els.editor.addEventListener('dblclick', (e) => {
+    // 双击选中文本时 CodeMirror 会处理选区；这里仍切换全屏，但忽略来自滚动条/搜索框的双击
+    if (e.target.closest('.cm-search, .cm-panels')) return
+    toggleFullscreen()
+  })
   document.addEventListener('keydown', (e) => {
     // Ctrl/Cmd+F：统一交给我们的按钮逻辑（CodeMirror searchKeymap 也会响应，双保险）
     if ((e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F')) {
@@ -2084,7 +2068,6 @@ function bindEvents() {
   els.mergeInput.addEventListener('change', (e) => handleMergeEpub(e.target.files))
   // 查找替换
   els.btnFind.addEventListener('click', toggleSearch)
-  if (els.fsBtnFind) els.fsBtnFind.addEventListener('click', toggleSearch)
   // 书籍管理（大纲/图片/信息/元数据）
   if (els.statToc) {
     els.statToc.addEventListener('click', openTocSheet)
