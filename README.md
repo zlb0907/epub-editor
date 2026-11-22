@@ -3,7 +3,8 @@
 手机端 EPUB / TXT / Markdown 文字编辑工具。主打「手机上能改 EPUB 正文」。
 
 - 产品名称：**EPUB 编辑器**
-- 当前版本：**V1.6**（V1.5 全部功能 + EPUB 元数据编辑 + 多级目录(卷/章) + 图片可视化管理 + 阅读信息统计）
+- 当前版本：**V1.10.0**（versionCode 2；V1.9 全部功能 + 在线强制更新；历史 V1.6~V1.9 见下）
+- **在线强制更新**：冷启动检查云端版本，发现新版且 `force=true` 时弹不可取消的门，未更新不能用；断网/站点休眠自动放行。部署见 `在线更新-部署说明.md`
 - 包名：`com.epub.editor`
 - 技术栈：Web（CodeMirror 6 + IndexedDB + JSZip）+ Capacitor 打包安卓
 
@@ -174,6 +175,10 @@ Android Studio 2026.2 自带的是 JDK 25，但 Gradle 8.2.1 不认识 JDK 25 �
 ├── package.json            依赖与脚本
 ├── vite.config.js          构建配置
 ├── capacitor.config.json   安卓打包配置（包名、应用名）
+├── version.json            版本号唯一真源（code/name/notes/force）
+├── build-update.mjs        打包时同步版本号 + 生成更新清单
+├── publish/                打包自动生成：update.json + EpubEditor.apk（上传到云端）
+├── 在线更新-部署说明.md     云端 /epub/ 路由与发版步骤
 ├── src/
 │   ├── main.js             主逻辑：编辑器、文档管理、自动保存、事件
 │   ├── db.js               IndexedDB 存储封装
