@@ -1,9 +1,0 @@
-{
-  "results": [
-    "PASS  TXT 导出文件名=标题.txt — 我的测试小说.txt",
-    "PASS  TXT 带 BOM 且含正文 — efbbbf",
-    "PASS  toast 明确显示文件名 — 已导出「我的测试小说.txt」",
-    "PASS  文件名非法字符被替换（安全名） — 星_河_书_名"
-  ],
-  "failed": 0
-}
