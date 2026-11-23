@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>求书 · 管理端</title>
+<style>
+  :root{--bg:#faf6ec;--card:#fffdf7;--ink:#3b352c;--muted:#8a8071;
+    --line:#e5ddc9;--accent:#9a6b3f;--ready:#2f7d4f;--warn:#b4552d}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 18px 60px;background:var(--bg);color:var(--ink);
+    font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1120px;margin:0 auto}
+  h1{font:600 24px/1.4 Georgia,"Songti SC",serif;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+  input[type=text],input[type=password],select{width:100%;padding:7px 9px;border:1px solid var(--line);
+    border-radius:7px;background:#fff;color:var(--ink);font:inherit;font-size:13px;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  button{cursor:pointer;font:inherit;font-size:13px;border-radius:7px;padding:7px 13px;
+    border:1px solid var(--accent);background:var(--accent);color:#fff;white-space:nowrap}
+  button.ghost{background:transparent;color:var(--accent)}
+  button.big{padding:9px 18px;font-weight:600}
+  button:disabled{opacity:.45;cursor:default}
+  .row{display:flex;gap:8px;align-items:center}
+  .row label{flex:1;display:block;color:var(--muted);font-size:13px}
+  .field{margin-bottom:10px}
+  .field span{display:block;color:var(--muted);font-size:13px;margin-bottom:5px}
+  .stat{display:flex;gap:20px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:13px;margin-bottom:14px}
+  .stat b{color:var(--ink);font-size:17px}
+  .stat .right{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:1000px}
+  th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+  th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+  td{font-size:13px}
+  .t{font-weight:600;white-space:nowrap}
+  .mono{font:12px/1.5 Consolas,Menlo,monospace;color:var(--muted);white-space:nowrap}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:20px;
+    background:#f0e4cf;color:var(--accent);white-space:nowrap}
+  .tag.ready{background:#e6f3ea;color:var(--ready)}
+  .tag.closed{background:#eee9e0;color:var(--muted)}
+  .tag.read{background:#e8eef5;color:#4a6c96}
+  .empty{color:var(--muted);padding:20px 0;text-align:center}
+  .msg{font-size:13px;margin-top:10px;min-height:18px}
+  .warn{color:var(--warn)}
+  .ok{color:var(--ready)}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.8}
+  .narrow{max-width:440px}
+  .banner{background:#f5ead6;border:1px solid #e5d3ae;border-radius:8px;
+    padding:9px 12px;font-size:13px;margin-bottom:14px}
+  .dirty{background:#fff8e8}
+  .tabs{display:flex;gap:8px;margin:0 0 14px;border-bottom:1px solid var(--line);padding-bottom:8px;flex-wrap:wrap}
+  .tabs button{background:transparent;border:1px solid transparent;color:var(--ink);padding:6px 12px}
+  .tabs button.on{background:#f0e4cf;border-color:var(--line);font-weight:600}
+  .kpi{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 16px}
+  .kpi .box{flex:1 1 118px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:11px 13px}
+  .kpi .box b{display:block;font-size:24px;line-height:1.3;color:var(--accent)}
+  .kpi .box span{font-size:12px;color:var(--muted)}
+  .bars{margin:0 0 14px}
+  .bar{display:flex;align-items:center;gap:8px;font-size:13px;margin:5px 0}
+  .bar .lab{width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar .fill{height:10px;background:var(--accent);border-radius:5px;min-width:2px}
+  .bar .num{color:var(--muted);font-size:12px;min-width:30px}
+  .trend{display:flex;align-items:flex-end;gap:2px;height:72px;margin:8px 0 4px}
+  .trend i{flex:1;background:var(--accent);border-radius:2px 2px 0 0;min-height:1px;opacity:.8}
+  .sug{white-space:pre-wrap;word-break:break-word;font-size:13px}
+  .sug-meta{font-size:12px;color:var(--muted);margin-top:4px}
+  .sug-item{border-top:1px solid var(--line);padding:11px 0}
+  .sug-item:first-child{border-top:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>开放书库 · 管理端</h1>
+  <p class="sub">求书记录、使用统计、用户建议都在这里。只有拿到这个私密地址并解锁后才能看到。</p>
+
+  <!-- 第一次：自己设一个好记的密码 -->
+  <div class="card narrow" id="setup" hidden>
+    <h2 style="font:600 17px/1.4 Georgia,serif;margin:0 0 6px">设置管理密码</h2>
+    <p class="hint" style="margin:0 0 14px">第一次使用，设一个你自己记得住的密码。之后打开本页会自动进入，不用再输。</p>
+    <div class="field"><span>密码（4–64 个字符）</span><input type="password" id="f-new1" autocomplete="new-password" placeholder="例如 shuku2026"></div>
+    <div class="field"><span>再输一次</span><input type="password" id="f-new2" autocomplete="new-password"></div>
+    <div class="row"><button id="btn-setup">设置并进入</button><span class="hint" style="margin:0">仅首次部署时可设置一次</span></div>
+    <div class="msg" id="setup-msg"></div>
+    <div class="hint">密码会记住在这台电脑的浏览器里；公用电脑请谨慎。设置后写入服务器的 qiushu_data/admin_password.txt，重启不会丢失。</div>
+  </div>
+
+  <!-- 换电脑 / 密码被改：输一次 -->
+  <div class="card narrow" id="login" hidden>
+    <div class="field"><span>管理密码</span><input type="password" id="f-token" autocomplete="current-password" placeholder="输入你设置的管理密码"></div>
+    <div class="row">
+      <button id="btn-login">解锁</button>
+      <label style="flex:0 0 auto;display:flex;gap:5px;align-items:center;color:var(--ink)">
+        <input type="checkbox" id="f-remember" checked style="width:auto"> 记住，下次直接进
+      </label>
+    </div>
+    <div class="msg" id="login-msg"></div>
+    <div class="hint">忘了密码：在「文件」页打开 <b>qiushu_data/admin_password.txt</b> 查看，或删掉该文件后重新设置。</div>
+  </div>
+
+  <!-- 已解锁：全表 -->
+  <div class="card" id="main" hidden>
+    <div class="tabs">
+      <button id="tab-requests" class="on">求书记录</button>
+      <button id="tab-stats">使用统计</button>
+      <button id="tab-suggest">用户建议</button>
+    </div>
+    <div id="panel-requests">
+    <div class="stat">
+      <span>共 <b id="s-total">0</b> 条</span>
+      <span>待处理 <b id="s-pending">0</b> 条</span>
+      <span>已找到待查看 <b id="s-unread">0</b> 条</span>
+      <span class="right">
+        <button class="big" id="btn-saveall">💾 保存全部</button>
+        <button class="ghost" id="btn-clear-toggle">🧹 清理记录</button>
+        <button class="ghost" id="btn-refresh">刷新</button>
+        <button class="ghost" id="btn-chpwd">改密码</button>
+        <button class="ghost" id="btn-logout">锁定</button>
+      </span>
+    </div>
+    <div class="banner">把所有行的「链接 / 提取码」填完 → 点 <b>保存全部</b> 一次提交。填了链接的行会自动变成「已找到」，对应求书者下次打开求书页就会收到提醒。</div>
+
+    <!-- 改密码（登录后才能用） -->
+    <div id="pwd" hidden style="border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:14px;max-width:440px">
+      <div class="field"><span>新密码（4–64 个字符）</span><input type="password" id="f-ch1" autocomplete="new-password"></div>
+      <div class="field"><span>再输一次</span><input type="password" id="f-ch2" autocomplete="new-password"></div>
+      <div class="row"><button id="btn-chsave">保存新密码</button><button class="ghost" id="btn-chcancel">取消</button></div>
+      <div class="msg" id="pwd-msg"></div>
+    </div>
+
+    <!-- 清理求书记录：先预览条数，再二次确认才真删 -->
+    <div id="clear" hidden style="border:1px solid #e2b58c;border-radius:8px;padding:12px 14px;margin-bottom:14px;max-width:660px;background:#fffaf3">
+      <div style="font-weight:600;margin-bottom:9px">清理求书记录</div>
+      <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+        <label style="flex:1 1 150px"><span style="display:block;color:var(--muted);font-size:12px;margin-bottom:4px">按状态</span>
+          <select id="f-clear-status"><option value="">不限</option><option value="pending">待处理</option><option value="ready">已找到</option><option value="closed">找不到</option></select></label>
+        <label style="flex:1 1 150px"><span style="display:block;color:var(--muted);font-size:12px;margin-bottom:4px">提交早于</span>
+          <input type="date" id="f-clear-before"></label>
+        <label style="flex:1 1 130px"><span style="display:block;color:var(--muted);font-size:12px;margin-bottom:4px">已勾选行</span>
+          <span id="clear-picked" style="display:block;padding:7px 0;font-size:13px">0 行</span></label>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <button id="btn-clear-preview">预览将删除的条数</button>
+        <button class="ghost" id="btn-clear-do" disabled style="color:var(--warn);border-color:var(--warn)">确认删除</button>
+        <button class="ghost" id="btn-clear-cancel">收起</button>
+      </div>
+      <div class="msg" id="clear-msg"></div>
+      <div class="hint" style="color:var(--warn)">删除不可恢复；<b>不会</b>删除已同步到搜书系统书库的书籍。勾选了行就只删勾选的行（忽略状态与日期）；一个条件都不选时服务端会拒绝。</div>
+    </div>
+
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th>编号</th><th>书名</th><th>作者</th>
+          <th style="width:250px">链接</th><th style="width:95px">提取码</th>
+          <th style="width:110px">状态</th><th>提醒</th>
+          <th>设备</th><th>提交</th><th style="width:112px">操作</th>
+        </tr></thead>
+        <tbody id="tbody"><tr><td colspan="10" class="empty">加载中…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="hint">改动过的行会浅黄底标出；「保存全部」只提交这些行。之后修改提取码不会重复提醒。</div>
+    </div>
+
+    <div id="panel-stats" hidden>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <b style="font:600 15px/1.5 Georgia,serif">使用统计</b>
+        <select id="stats-app" style="padding:6px 8px;border-radius:8px;border:1px solid var(--line,#ccc);background:var(--panel,#fff);color:inherit">
+          <option value="or">开放书库</option>
+          <option value="epub">EPUB 编辑器</option>
+          <option value="all">全部（合并）</option>
+        </select>
+      </div>
+      <div class="kpi">
+        <div class="box"><b id="k-total">0</b><span>累计设备</span></div>
+        <div class="box"><b id="k-today">0</b><span>今日活跃</span></div>
+        <div class="box"><b id="k-7">0</b><span>近 7 日活跃</span></div>
+        <div class="box"><b id="k-30">0</b><span>近 30 日活跃</span></div>
+        <div class="box"><b id="k-new">0</b><span>近 7 日新增</span></div>
+      </div>
+      <h2 style="font:600 16px/1.5 Georgia,serif;margin:0 0 8px">近 30 天活跃设备</h2>
+      <div class="trend" id="trend"></div>
+      <div class="hint" id="trend-tip">—</div>
+      <h2 style="font:600 16px/1.5 Georgia,serif;margin:16px 0 8px">版本分布</h2>
+      <div class="bars" id="bars-version"></div>
+      <h2 style="font:600 16px/1.5 Georgia,serif;margin:16px 0 8px">机型分布</h2>
+      <div class="bars" id="bars-model"></div>
+      <div class="hint">口径：同一匿名设备一天只算一次。数据来自安卓 App 启动与回到前台时的匿名上报（随机设备号 / 版本 / 机型 / Android 版本），不含书名、路径或书籍内容；可用上方切换查看「开放书库」或「EPUB 编辑器」，选「全部」为两者合并口径。免费站点休眠期间没有数据。</div>
+      <div class="row" style="margin-top:12px"><button class="ghost" id="btn-stats-refresh">刷新统计</button></div>
+      <div class="msg" id="stats-msg"></div>
+    </div>
+
+    <div id="panel-suggest" hidden>
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <span class="hint" style="margin:0" id="sug-count">—</span>
+        <button class="ghost" id="btn-sug-refresh">刷新建议</button>
+      </div>
+      <div id="sug-list"><div class="empty">加载中…</div></div>
+      <div class="msg" id="sug-msg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var TOKEN_KEY = 'openreader.qiushu.admin_token';
+  var token = localStorage.getItem(TOKEN_KEY) || '';
+  var canInit = false;
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+  function api(path, opts){
+    opts = opts || {};
+    return fetch(path, {
+      method: opts.method || 'GET',
+      headers: Object.assign({'X-Admin-Token': token}, opts.body ? {'Content-Type':'application/json'} : {}),
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      cache: 'no-store'
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if (!r.ok) throw new Error(j.error || ('请求失败 ' + r.status));
+        return j;
+      });
+    });
+  }
+  function msg(id, text, good){ var m = $(id); m.textContent = text; m.className = 'msg ' + (good ? 'ok' : 'warn'); }
+  function show(which){
+    ['setup','login','main'].forEach(function(k){ $(k).hidden = (k !== which); });
+  }
+  function saveToken(v, remember){
+    token = v;
+    if (remember) localStorage.setItem(TOKEN_KEY, v);
+    else localStorage.removeItem(TOKEN_KEY);
+  }
+
+  function pickedIds(){
+    return Array.prototype.map.call($('tbody').querySelectorAll('.f-pick:checked'),
+      function(x){ return x.closest('tr').dataset.id; });
+  }
+  function updatePicked(){
+    var n = pickedIds().length;
+    $('clear-picked').textContent = n + ' 行';
+    $('f-clear-status').disabled = n > 0;
+    $('f-clear-before').disabled = n > 0;
+    return n;
+  }
+
+  function render(rows){
+    rows.sort(function(a,b){ return b.created_at.localeCompare(a.created_at); });
+    $('s-total').textContent = rows.length;
+    $('s-pending').textContent = rows.filter(function(r){ return r.status === 'pending'; }).length;
+    $('s-unread').textContent = rows.filter(function(r){ return r.status === 'ready' && !r.notified_at; }).length;
+    if (!rows.length){ $('tbody').innerHTML = '<tr><td colspan="10" class="empty">还没有人求书</td></tr>'; updatePicked(); return; }
+
+    $('tbody').innerHTML = rows.map(function(r){
+      var tag = r.status === 'ready'
+        ? '<span class="tag ready">已找到</span>'
+        : r.status === 'closed' ? '<span class="tag closed">找不到</span>' : '<span class="tag">待处理</span>';
+      var read = r.notified_at ? '<span class="tag read">已查看</span>'
+        : r.status === 'ready' ? '<span class="tag">待提醒</span>' : '—';
+      var opts = ['pending','ready','closed'].map(function(v){
+        var name = v === 'pending' ? '待处理' : v === 'ready' ? '已找到' : '找不到';
+        return '<option value="'+v+'"'+(r.status === v ? ' selected' : '')+'>'+name+'</option>';
+      }).join('');
+      var link = r.link || '', code = r.code || '';
+      return '<tr data-id="' + esc(r.request_id) + '"' +
+          ' data-link0="' + esc(link) + '" data-code0="' + esc(code) + '" data-status0="' + esc(r.status) + '">' +
+        '<td class="mono"><label style="display:flex;gap:5px;align-items:center;white-space:nowrap">'
+          + '<input type="checkbox" class="f-pick" style="width:auto;margin:0">'
+          + esc(r.request_id.slice(0,8)) + '</label></td>' +
+        '<td class="t">' + esc(r.title) + '</td>' +
+        '<td>' + esc(r.author || '—') + '</td>' +
+        '<td><input type="text" class="f-link" value="' + esc(link) + '" placeholder="https://…"></td>' +
+        '<td><input type="text" class="f-code" value="' + esc(code) + '" placeholder="可选"></td>' +
+        '<td><select class="f-status">' + opts + '</select><div style="margin-top:3px">' + tag + '</div></td>' +
+        '<td>' + read + '</td>' +
+        '<td class="mono">' + esc(String(r.device_id).slice(0,8)) + '</td>' +
+        '<td class="mono">' + esc(String(r.created_at).slice(0,10)) + '</td>' +
+        '<td style="white-space:nowrap"><button class="ghost btn-save" style="padding:5px 8px">保存</button>'
+          + '<button class="ghost btn-del" title="删除这条求书记录" style="padding:5px 8px;color:var(--warn);border-color:var(--warn)">删</button>'
+          + '</td></tr>';
+    }).join('');
+
+    Array.prototype.forEach.call($('tbody').querySelectorAll('tr[data-id]'), function(tr){
+      var inputs = [tr.querySelector('.f-link'), tr.querySelector('.f-code'), tr.querySelector('.f-status')];
+      function mark(){
+        var dirty = inputs[0].value.trim() !== tr.dataset.link0
+          || inputs[1].value.trim() !== tr.dataset.code0
+          || inputs[2].value !== tr.dataset.status0;
+        tr.className = dirty ? 'dirty' : '';
+      }
+      inputs.forEach(function(el){ el.oninput = mark; el.onchange = mark; });
+      tr.querySelector('.btn-save').onclick = function(){
+        api('/api/requests/' + tr.dataset.id, { method:'PATCH', body:pick(tr) })
+          .then(function(){ msg('msg', '已保存，编号 ' + tr.dataset.id.slice(0,8) + ' 更新成功', true); load(); })
+          .catch(function(e){ msg('msg', e.message, false); });
+      };
+      tr.querySelector('.f-pick').onchange = updatePicked;
+      tr.querySelector('.btn-del').onclick = function(){
+        var id = tr.dataset.id;
+        if (!confirm('确定删除编号 ' + id.slice(0,8) + ' 的求书记录？\n删除不可恢复，且不会删除已同步到书库的书籍。')) return;
+        api('/api/admin/clear', { method:'POST', body:{ ids:[id], confirm:true } })
+          .then(function(j){ msg('msg', '已删除 ' + j.deleted + ' 条求书记录', true); load(); })
+          .catch(function(e){ msg('msg', e.message, false); });
+      };
+    });
+    updatePicked();
+  }
+
+  function pick(tr){
+    return {
+      link: tr.querySelector('.f-link').value.trim(),
+      code: tr.querySelector('.f-code').value.trim(),
+      status: tr.querySelector('.f-status').value
+    };
+  }
+  function dirtyItems(){
+    var items = [];
+    Array.prototype.forEach.call($('tbody').querySelectorAll('tr[data-id]'), function(tr){
+      var v = pick(tr);
+      if (v.link !== tr.dataset.link0 || v.code !== tr.dataset.code0 || v.status !== tr.dataset.status0){
+        v.request_id = tr.dataset.id;
+        items.push(v);
+      }
+    });
+    return items;
+  }
+
+  function load(){
+    api('/api/all').then(function(j){ render(j.requests); })
+      .catch(function(e){
+        if (/口令|密码/.test(e.message)){ logout(''); $('login-msg').textContent = e.message; }
+        else msg('msg', e.message, false);
+      });
+  }
+  function enter(j){ show('main'); $('login-msg').textContent = ''; render(j.requests); }
+  function logout(text){
+    token = ''; localStorage.removeItem(TOKEN_KEY);
+    show('login');
+    if (text) $('login-msg').textContent = text;
+  }
+  function tryUnlock(pwd, auto){
+    token = pwd;
+    api('/api/all').then(function(j){
+      saveToken(pwd, auto || $('f-remember').checked);
+      enter(j);
+    }).catch(function(e){
+      token = ''; localStorage.removeItem(TOKEN_KEY);
+      // 数据目录被重置 / 换过：服务端回到「可初始化」时，直接回到设置密码页
+      if (auto && canInit){ show('setup'); $('setup-msg').textContent = ''; return; }
+      show('login');
+      $('login-msg').textContent = auto ? '记住的密码已失效，请重新输入' : e.message;
+    });
+  }
+
+  // 首次设置密码
+  function setup(){
+    var p1 = $('f-new1').value.trim(), p2 = $('f-new2').value.trim();
+    if (p1.length < 4 || p1.length > 64){ msg('setup-msg', '密码长度需 4–64 个字符', false); return; }
+    if (p1 !== p2){ msg('setup-msg', '两次输入不一致', false); return; }
+    $('btn-setup').disabled = true;
+    api('/api/admin/init', { method:'POST', body:{ password:p1 } })
+      .then(function(){
+        saveToken(p1, true);
+        return api('/api/all');
+      })
+      .then(enter)
+      .catch(function(e){ msg('setup-msg', e.message, false); })
+      .then(function(){ $('btn-setup').disabled = false; });
+  }
+
+  // 保存全部
+  $('btn-saveall').onclick = function(){
+    var items = dirtyItems();
+    if (!items.length){ msg('msg', '没有需要保存的改动', true); return; }
+    var btn = this; btn.disabled = true; msg('msg', '正在保存 ' + items.length + ' 条…', true);
+    api('/api/requests/batch', { method:'POST', body:{ items:items } })
+      .then(function(j){
+        var failed = j.results.filter(function(r){ return !r.ok; });
+        if (failed.length) msg('msg', '已保存 ' + j.updated + ' 条；' + failed.length + ' 条失败：' + failed[0].error, false);
+        else msg('msg', '已保存 ' + j.updated + ' 条，填了链接的行已自动置为「已找到」', true);
+        load();
+      })
+      .catch(function(e){ msg('msg', e.message, false); })
+      .then(function(){ btn.disabled = false; });
+  };
+
+  // 清理求书记录：预览 → 二次确认 → 真删（服务端还会再验一次 confirm）
+  function clearBody(doDelete){
+    var ids = pickedIds();
+    var b = { preview: !doDelete, confirm: !!doDelete };
+    if (ids.length) b.ids = ids;
+    else {
+      var s = $('f-clear-status').value, d = $('f-clear-before').value;
+      if (s) b.status = s;
+      if (d) b.before = d;
+    }
+    return b;
+  }
+  var clearCount = 0;
+  $('btn-clear-toggle').onclick = function(){
+    $('clear').hidden = !$('clear').hidden;
+    if (!$('clear').hidden){
+      msg('clear-msg', '', true);
+      clearCount = 0; $('btn-clear-do').disabled = true;
+      updatePicked();
+    }
+  };
+  $('btn-clear-cancel').onclick = function(){ $('clear').hidden = true; };
+  $('btn-clear-preview').onclick = function(){
+    var btn = this; btn.disabled = true; msg('clear-msg', '正在统计…', true);
+    api('/api/admin/clear', { method:'POST', body:clearBody(false) })
+      .then(function(j){
+        clearCount = j.count;
+        var sample = (j.sample || []).map(function(x){ return x.title; }).join('、');
+        msg('clear-msg', '将删除 ' + j.count + ' 条' + (sample ? '（示例：' + sample + '）' : ''), j.count === 0);
+        $('btn-clear-do').disabled = j.count === 0;
+      })
+      .catch(function(e){ msg('clear-msg', e.message, false); clearCount = 0; $('btn-clear-do').disabled = true; })
+      .then(function(){ btn.disabled = false; });
+  };
+  $('btn-clear-do').onclick = function(){
+    if (!clearCount) return;
+    if (!confirm('确定删除 ' + clearCount + ' 条求书记录？此操作不可恢复。\n不会删除已同步到搜书系统书库的书籍。')) return;
+    var btn = this; btn.disabled = true;
+    api('/api/admin/clear', { method:'POST', body:clearBody(true) })
+      .then(function(j){
+        msg('msg', '已删除 ' + j.deleted + ' 条求书记录', true);
+        $('clear').hidden = true; clearCount = 0; $('btn-clear-do').disabled = true;
+        load();
+      })
+      .catch(function(e){ msg('clear-msg', e.message, false); })
+      .then(function(){ btn.disabled = false; });
+  };
+
+  // 改密码（带当前密码，服务端才允许）
+  $('btn-chpwd').onclick = function(){ $('pwd').hidden = !$('pwd').hidden; $('f-ch1').value=''; $('f-ch2').value=''; msg('pwd-msg','',true); };
+  $('btn-chcancel').onclick = function(){ $('pwd').hidden = true; };
+  $('btn-chsave').onclick = function(){
+    var p1 = $('f-ch1').value.trim(), p2 = $('f-ch2').value.trim();
+    if (p1.length < 4 || p1.length > 64){ msg('pwd-msg','密码长度需 4–64 个字符',false); return; }
+    if (p1 !== p2){ msg('pwd-msg','两次输入不一致',false); return; }
+    api('/api/admin/init', { method:'POST', body:{ password:p1 } })
+      .then(function(){ saveToken(p1,true); $('pwd').hidden = true; msg('msg','管理密码已更新',true); })
+      .catch(function(e){ msg('pwd-msg', e.message, false); });
+  };
+
+  $('btn-login').onclick = function(){ tryUnlock($('f-token').value.trim(), false); };
+  $('f-token').onkeydown = function(e){ if (e.key === 'Enter') tryUnlock($('f-token').value.trim(), false); };
+  $('f-new2').onkeydown = function(e){ if (e.key === 'Enter') setup(); };
+  $('btn-setup').onclick = setup;
+  $('btn-refresh').onclick = function(){ load(); };
+  $('btn-logout').onclick = function(){ logout(''); };
+
+  // ── 三个面板：求书记录 / 使用统计 / 用户建议 ──────────────────────
+  var panels = { requests: 'panel-requests', stats: 'panel-stats', suggest: 'panel-suggest' };
+  var tabBtns = { requests: $('tab-requests'), stats: $('tab-stats'), suggest: $('tab-suggest') };
+  function switchTab(k){
+    Object.keys(panels).forEach(function(x){
+      $(panels[x]).hidden = (x !== k);
+      tabBtns[x].className = (x === k ? 'on' : '');
+    });
+    if (k === 'stats') loadStats();
+    if (k === 'suggest') loadSuggest();
+  }
+  Object.keys(tabBtns).forEach(function(k){
+    tabBtns[k].onclick = function(){ switchTab(k); };
+  });
+  function bars(el, rows){
+    if (!rows || !rows.length){ el.innerHTML = '<div class="hint">暂无数据</div>'; return; }
+    var max = 1;
+    rows.forEach(function(r){ if (r.n > max) max = r.n; });
+    el.innerHTML = rows.map(function(r){
+      return '<div class="bar"><span class="lab" title="'+esc(r.label)+'">'+esc(r.label)+'</span>'
+        + '<span class="fill" style="width:'+Math.max(2, Math.round(r.n / max * 180))+'px"></span>'
+        + '<span class="num">'+r.n+'</span></div>';
+    }).join('');
+  }
+  function loadStats(){
+    $('stats-msg').textContent = '加载中…';
+    var app = ($('stats-app') && $('stats-app').value) || 'or';
+    api('/or/stats?app=' + encodeURIComponent(app)).then(function(j){
+      $('k-total').textContent = j.total || 0;
+      $('k-today').textContent = j.today || 0;
+      $('k-7').textContent = j.active_7d || 0;
+      $('k-30').textContent = j.active_30d || 0;
+      $('k-new').textContent = j.new_7d || 0;
+      bars($('bars-version'), j.versions);
+      bars($('bars-model'), j.models);
+      var t = j.trend || [], max = 1;
+      t.forEach(function(r){ if (r.n > max) max = r.n; });
+      $('trend').innerHTML = t.length ? t.map(function(r){
+        return '<i style="height:'+Math.max(1, Math.round(r.n / max * 68))+'px" title="'
+          + esc(r.day)+'：'+r.n+' 台"></i>';
+      }).join('') : '<span class="hint">暂无数据</span>';
+      $('trend-tip').textContent = t.length
+        ? '最后一天：' + esc(t[t.length-1].day) + ' · 最近一次上报：' + esc(j.last_seen || '—')
+        : '还没有收到任何上报。';
+      $('stats-msg').textContent = '更新于 ' + esc(j.generated_at || '');
+    }).catch(function(e){ $('stats-msg').textContent = e.message; });
+  }
+  function loadSuggest(){
+    $('sug-msg').textContent = '加载中…';
+    api('/api/suggest/all').then(function(j){
+      var rows = j.items || [];
+      $('sug-count').textContent = '共 ' + rows.length + ' 条建议（最多显示最近 300 条）';
+      if (!rows.length) $('sug-list').innerHTML = '<div class="empty">还没有人提建议</div>';
+      else $('sug-list').innerHTML = rows.map(function(r){
+        return '<div class="sug-item"><div class="sug">'+esc(r.text)+'</div>'
+          + '<div class="sug-meta">'+esc(r.created_at)+' · 版本 '+esc(r.version || '未知')
+          + ' · 设备 '+esc(String(r.device_id).slice(0,8))
+          + (r.contact ? ' · 联系方式 '+esc(r.contact) : '') + '</div></div>';
+      }).join('');
+      $('sug-msg').textContent = '';
+    }).catch(function(e){ $('sug-msg').textContent = e.message; });
+  }
+  $('btn-stats-refresh').onclick = loadStats;
+  if ($('stats-app')) $('stats-app').onchange = loadStats;
+  $('btn-sug-refresh').onclick = loadSuggest;
+
+  // 打开页面：记住过密码就直接进全表；否则本机首次显示「设置密码」
+  fetch('/api/admin/status', { cache:'no-store' })
+    .then(function(r){ return r.json(); })
+    .then(function(st){
+      canInit = !!st.can_init;
+      if (token) { tryUnlock(token, true); return; }
+      show(canInit ? 'setup' : 'login');
+    })
+    .catch(function(){ show('login'); });
+})();
+</script>
+</body>
+</html>

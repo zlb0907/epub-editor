@@ -1,1 +1,1 @@
-{"code":4,"name":"1.12.0","notes":"正文内直接看图片，点开放大；可从相册替换图片、选封面；缺图可补。同签名覆盖安装不清空书库。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"eb5c1ec3210455f559b9eacdc8efbbe59526b4be9371979452affaeead1d751c","fallback_url":"","min_android":22,"force":true}
+{"code":5,"name":"1.13.0","notes":"新增匿名使用统计，与开放书库共用管理面板（可切换查看）。只上报随机设备号/版本/机型，不含书籍内容。同签名覆盖安装不清空书库。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"871c047217e5eeee64d964a08f49ad9ec5dbbf17b379b7036ef29ef66a7481ed","fallback_url":"","min_android":22,"force":true}

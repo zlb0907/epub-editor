@@ -129,14 +129,28 @@ def init_db():
                 last_seen  TEXT NOT NULL,
                 version    TEXT NOT NULL DEFAULT '',
                 model      TEXT NOT NULL DEFAULT '',
-                android    TEXT NOT NULL DEFAULT ''
+                android    TEXT NOT NULL DEFAULT '',
+                app        TEXT NOT NULL DEFAULT 'or'
             )""")
             c.execute("""CREATE TABLE IF NOT EXISTS usage_daily (
                 day        TEXT NOT NULL,
                 device_id  TEXT NOT NULL,
-                PRIMARY KEY (day, device_id)
+                app        TEXT NOT NULL DEFAULT 'or',
+                PRIMARY KEY (day, device_id, app)
             )""")
             c.execute("CREATE INDEX IF NOT EXISTS idx_usage_day ON usage_daily(day)")
+            # 兼容旧库：已有表缺 app 列时补齐（SQLite 的 CREATE IF NOT EXISTS 不会加列）。
+            # 旧行统一归入开放书库（or），不影响历史统计口径。
+            try:
+                cols = {r[1] for r in c.execute("PRAGMA table_info(usage_devices)").fetchall()}
+                if "app" not in cols:
+                    c.execute("ALTER TABLE usage_devices ADD COLUMN app TEXT NOT NULL DEFAULT 'or'")
+                cols = {r[1] for r in c.execute("PRAGMA table_info(usage_daily)").fetchall()}
+                if "app" not in cols:
+                    c.execute("ALTER TABLE usage_daily ADD COLUMN app TEXT NOT NULL DEFAULT 'or'")
+            except Exception as _e:
+                # 迁移失败不让整个库初始化挂掉；日志可由 /api/health 观察
+                print("usage app column migration skipped:", _e)
             # 用户建议：只存内容、匿名设备号、版本、机型和时间，不碰任何书库数据。
             c.execute("""CREATE TABLE IF NOT EXISTS suggestions (
                 suggest_id TEXT PRIMARY KEY,
@@ -502,17 +516,22 @@ def api_ping():
     ver = clean(body.get("version"), 24)
     model = clean(body.get("model"), 80)
     android = clean(body.get("android"), 24)
+    app = clean(body.get("app"), 16) or "or"
+    if app not in ("or", "epub"):
+        app = "or"
     with _db_lock, connect() as c:
-        row = c.execute("SELECT first_seen FROM usage_devices WHERE device_id=?", (did,)).fetchone()
+        row = c.execute("SELECT first_seen FROM usage_devices WHERE device_id=? AND app=?",
+                        (did, app)).fetchone()
         if row:
             c.execute("""UPDATE usage_devices SET last_seen=?, version=?, model=?, android=?
-                WHERE device_id=?""", (t, ver, model, android, did))
+                WHERE device_id=? AND app=?""", (t, ver, model, android, did, app))
         else:
             c.execute("""INSERT INTO usage_devices
-                (device_id, first_seen, last_seen, version, model, android)
-                VALUES (?, ?, ?, ?, ?, ?)""", (did, t, t, ver, model, android))
-        c.execute("INSERT OR IGNORE INTO usage_daily(day, device_id) VALUES (?, ?)", (day, did))
-    return jsonify(ok=True)
+                (device_id, first_seen, last_seen, version, model, android, app)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""", (did, t, t, ver, model, android, app))
+        c.execute("INSERT OR IGNORE INTO usage_daily(day, device_id, app) VALUES (?, ?, ?)",
+                  (day, did, app))
+    return jsonify(ok=True, app=app)
 
 
 def _day_ago(n):
@@ -524,28 +543,42 @@ def _day_ago(n):
 def api_stats():
     db_guard()
     today = now()[:10]
+    app = clean(request.args.get("app"), 16) or "all"
+    if app not in ("or", "epub", "all"):
+        app = "all"
+    # app=all 保持旧口径（两个 App 合在一起）；or/epub 只统计对应来源。
+    where = "" if app == "all" else " WHERE app=?"
+    args = () if app == "all" else (app,)
     with connect() as c:
-        total = c.execute("SELECT COUNT(*) AS n FROM usage_devices").fetchone()["n"]
+        total = c.execute("SELECT COUNT(*) AS n FROM usage_devices" + where, args).fetchone()["n"]
         d_today = c.execute(
-            "SELECT COUNT(*) AS n FROM usage_daily WHERE day=?", (today,)).fetchone()["n"]
-        d7 = c.execute("SELECT COUNT(DISTINCT device_id) AS n FROM usage_daily WHERE day>=?",
-                       (_day_ago(6),)).fetchone()["n"]
-        d30 = c.execute("SELECT COUNT(DISTINCT device_id) AS n FROM usage_daily WHERE day>=?",
-                        (_day_ago(29),)).fetchone()["n"]
+            "SELECT COUNT(*) AS n FROM usage_daily WHERE day=?" +
+            ("" if app == "all" else " AND app=?"), (today,) + args).fetchone()["n"]
+        d7 = c.execute("SELECT COUNT(DISTINCT device_id) AS n FROM usage_daily WHERE day>=?" +
+                       ("" if app == "all" else " AND app=?"),
+                       (_day_ago(6),) + args).fetchone()["n"]
+        d30 = c.execute("SELECT COUNT(DISTINCT device_id) AS n FROM usage_daily WHERE day>=?" +
+                        ("" if app == "all" else " AND app=?"),
+                        (_day_ago(29),) + args).fetchone()["n"]
         new7 = c.execute(
-            "SELECT COUNT(*) AS n FROM usage_devices WHERE substr(first_seen,1,10)>=?",
-            (_day_ago(6),)).fetchone()["n"]
+            "SELECT COUNT(*) AS n FROM usage_devices WHERE substr(first_seen,1,10)>=?" +
+            ("" if app == "all" else " AND app=?"),
+            (_day_ago(6),) + args).fetchone()["n"]
         versions = [dict(r) for r in c.execute(
             "SELECT COALESCE(NULLIF(version,''),'未知') AS label, COUNT(*) AS n "
-            "FROM usage_devices GROUP BY label ORDER BY n DESC LIMIT 10").fetchall()]
+            "FROM usage_devices" + where + " GROUP BY label ORDER BY n DESC LIMIT 10",
+            args).fetchall()]
         models = [dict(r) for r in c.execute(
             "SELECT COALESCE(NULLIF(model,''),'未知') AS label, COUNT(*) AS n "
-            "FROM usage_devices GROUP BY label ORDER BY n DESC LIMIT 10").fetchall()]
+            "FROM usage_devices" + where + " GROUP BY label ORDER BY n DESC LIMIT 10",
+            args).fetchall()]
         trend = [dict(r) for r in c.execute(
-            "SELECT day, COUNT(*) AS n FROM usage_daily WHERE day>=? "
-            "GROUP BY day ORDER BY day", (_day_ago(29),)).fetchall()]
-        last = c.execute("SELECT MAX(last_seen) AS v FROM usage_devices").fetchone()["v"]
-    return jsonify(total=total, today=d_today, active_7d=d7, active_30d=d30,
+            "SELECT day, COUNT(*) AS n FROM usage_daily WHERE day>=?" +
+            ("" if app == "all" else " AND app=?") +
+            " GROUP BY day ORDER BY day", (_day_ago(29),) + args).fetchall()]
+        last = c.execute("SELECT MAX(last_seen) AS v FROM usage_devices" + where,
+                         args).fetchone()["v"]
+    return jsonify(app=app, total=total, today=d_today, active_7d=d7, active_30d=d30,
                    new_7d=new7, versions=versions, models=models,
                    trend=trend, last_seen=last, generated_at=now())
 

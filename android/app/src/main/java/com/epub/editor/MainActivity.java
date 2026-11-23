@@ -2,6 +2,7 @@ package com.epub.editor;
 
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -32,6 +33,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -45,6 +47,11 @@ public class MainActivity extends BridgeActivity {
        只有「立即更新 / 退出应用」，返回键绕不过；下载 APK → 校验 SHA-256 → 系统安装器。
        断网 / 站点休眠 / 清单损坏 / 占位文件一律放行，绝不把离线用户锁死。 */
     private static final String UPDATE_URL = "https://soshu.pythonanywhere.com/epub/update.json";
+    /* 匿名使用统计：只报随机 UUID / 版本 / 机型 / Android 版本，不碰书名、路径或书库内容。
+       与开放书库共用 /or/ping 和同一张统计表，用 app=epub 区分来源；12 小时节流，失败静默。 */
+    private static final String PING_URL = "https://soshu.pythonanywhere.com/or/ping";
+    private static final String PREF_NAME = "epub_editor";
+    private static final long PING_INTERVAL_MS = 12L * 60L * 60L * 1000L;
     // 复用 Capacitor 自带 androidx FileProvider；apk_update → files/apk/（见 file_paths.xml）
     private static final String APK_URI = "content://com.epub.editor.fileprovider/apk_update/update.apk";
 
@@ -70,6 +77,7 @@ public class MainActivity extends BridgeActivity {
         handleIncoming(getIntent(), true);
         if (integrityBad) showIntegrityGate();
         startupUpdateCheck(); // 冷启动强制更新门：联网失败不阻塞
+        pingUsage(); // 匿名使用统计：后台线程、静默失败，不阻塞启动
     }
 
     @Override
@@ -82,6 +90,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        pingUsage(); // 回到前台也报一次，12 小时节流
         // 从「安装未知应用」设置页返回后，已授权就自动续装
         if (pendingInstall) {
             pendingInstall = false;
@@ -483,6 +492,68 @@ public class MainActivity extends BridgeActivity {
             startActivity(i);
         } catch (Exception e) {
             showToast("无法打开安装界面：" + e.getMessage());
+        }
+    }
+
+    /* ---------------- 匿名使用统计（静默，无开关） ---------------- */
+    private SharedPreferences prefs() {
+        return getSharedPreferences(PREF_NAME, MODE_PRIVATE);
+    }
+
+    private String deviceId() {
+        SharedPreferences p = prefs();
+        String id = p.getString("device_id", "");
+        if (id == null || !id.matches(
+                "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")) {
+            id = UUID.randomUUID().toString();
+            p.edit().putString("device_id", id).apply();
+        }
+        return id;
+    }
+
+    /** 冷启动与回到前台各查一次，12 小时节流；任何失败都静默，不影响阅读。 */
+    private void pingUsage() {
+        try {
+            SharedPreferences p = prefs();
+            long now = System.currentTimeMillis();
+            if (now - p.getLong("last_ping", 0L) < PING_INTERVAL_MS) return;
+            p.edit().putLong("last_ping", now).apply();
+            final JSONObject body = new JSONObject();
+            body.put("app", "epub");
+            body.put("device_id", deviceId());
+            body.put("version", String.valueOf(currentVersionCode()));
+            body.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+            body.put("android", Build.VERSION.RELEASE);
+            new Thread(() -> {
+                try {
+                    httpPostJson(PING_URL, body.toString(), 8000);
+                } catch (Exception e) {
+                    Log.i("EpubEditor", "usage ping skipped: " + e.getMessage());
+                }
+            }, "epub-usage-ping").start();
+        } catch (Exception e) {
+            Log.i("EpubEditor", "usage ping skipped: " + e.getMessage());
+        }
+    }
+
+    private void httpPostJson(String urlStr, String body, int timeout) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
+        c.setConnectTimeout(timeout);
+        c.setReadTimeout(timeout);
+        c.setRequestMethod("POST");
+        c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        c.setDoOutput(true);
+        try {
+            try (OutputStream os = c.getOutputStream()) {
+                os.write(body.getBytes("UTF-8"));
+            }
+            if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[256];
+                while (in.read(buf) > 0) { /* drain */ }
+            }
+        } finally {
+            c.disconnect();
         }
     }
 

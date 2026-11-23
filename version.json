@@ -1,7 +1,7 @@
 {
-  "code": 4,
-  "name": "1.12.0",
-  "notes": "正文内直接看图片，点开放大；可从相册替换图片、选封面；缺图可补。同签名覆盖安装不清空书库。",
+  "code": 5,
+  "name": "1.13.0",
+  "notes": "新增匿名使用统计，与开放书库共用管理面板（可切换查看）。只上报随机设备号/版本/机型，不含书籍内容。同签名覆盖安装不清空书库。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://soshu.pythonanywhere.com/epub/EpubEditor.apk",
   "min_android": 22,
