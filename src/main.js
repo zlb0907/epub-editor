@@ -131,6 +131,15 @@ const els = {
   restoreInput: $('#restore-input'),
   // 回收站
   btnTrash: $('#btn-trash'),
+  // 意见反馈
+  btnSuggest: $('#btn-suggest'),
+  suggestSheet: $('#suggest-sheet'),
+  suggestMask: $('[data-role="suggest-mask"]'),
+  btnCloseSuggest: $('#btn-close-suggest'),
+  suggestText: $('#suggest-text'),
+  suggestContact: $('#suggest-contact'),
+  btnSuggestSubmit: $('#btn-suggest-submit'),
+  suggestMsg: $('#suggest-msg'),
   trashSheet: $('#trash-sheet'),
   trashMask: $('[data-role="trash-mask"]'),
   btnCloseTrash: $('#btn-close-trash'),
@@ -2192,6 +2201,7 @@ function bindEvents() {
     if (els.tocSheet.classList.contains('open')) { closeTocSheet(); return }
     if (els.trashSheet.classList.contains('open')) { closeTrashSheet(); return }
     if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
+    if (els.suggestSheet && els.suggestSheet.classList.contains('open')) { closeSuggestSheet(); return }
     if (els.encodingSheet.classList.contains('open')) { closeEncodingSheet(); return }
     if (document.body.classList.contains('fullscreen')) {
       e.preventDefault()
@@ -2206,6 +2216,45 @@ function bindEvents() {
     if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
     if (document.body.classList.contains('fullscreen')) exitFullscreen()
   })
+  // 意见反馈（走原生桥接，跨域由 Java 层处理）
+  function openSuggestSheet() {
+    if (!els.suggestSheet) return
+    els.suggestSheet.classList.add('open')
+    els.suggestMask.classList.add('show')
+    els.suggestMsg.textContent = ''
+  }
+  function closeSuggestSheet() {
+    if (!els.suggestSheet) return
+    els.suggestSheet.classList.remove('open')
+    els.suggestMask.classList.remove('show')
+  }
+  function submitSuggestion() {
+    if (!els.suggestText) return
+    const text = (els.suggestText.value || '').trim()
+    if (text.length < 4) { toast('建议至少 4 个字'); return }
+    const bridge = window.EpubEditor && window.EpubEditor.submitSuggestion
+    if (typeof bridge !== 'function') { toast('请在 App 内提交建议'); return }
+    els.btnSuggestSubmit.disabled = true
+    els.suggestMsg.textContent = '提交中…'
+    // 让「提交中」先绘制，再走同步桥接
+    setTimeout(() => {
+      try {
+        const r = bridge(text, els.suggestContact.value || '')
+        if (r === 'ok') {
+          els.suggestText.value = ''
+          els.suggestContact.value = ''
+          els.suggestMsg.textContent = '提交成功，感谢反馈！'
+        } else {
+          els.suggestMsg.textContent = r || '提交失败，请稍后再试'
+        }
+      } catch (e) {
+        els.suggestMsg.textContent = '提交失败：' + (e.message || e)
+      } finally {
+        els.btnSuggestSubmit.disabled = false
+      }
+    }, 50)
+  }
+
   els.btnBackups.addEventListener('click', () => { switchBackupTab('version'); openBackupSheet() })
   els.btnCloseBackup.addEventListener('click', closeBackupSheet)
   els.backupMask.addEventListener('click', closeBackupSheet)
@@ -2216,6 +2265,13 @@ function bindEvents() {
   els.btnBackupExport.addEventListener('click', doBackupExport)
   els.btnBackupImport.addEventListener('click', () => els.restoreInput.click())
   els.restoreInput.addEventListener('change', (e) => doBackupImport(e.target.files[0]))
+  // 意见反馈
+  if (els.btnSuggest) {
+    els.btnSuggest.addEventListener('click', openSuggestSheet)
+    els.btnCloseSuggest.addEventListener('click', closeSuggestSheet)
+    els.suggestMask.addEventListener('click', closeSuggestSheet)
+    els.btnSuggestSubmit.addEventListener('click', submitSuggestion)
+  }
   // 回收站
   els.btnTrash.addEventListener('click', openTrashSheet)
   els.btnCloseTrash.addEventListener('click', closeTrashSheet)

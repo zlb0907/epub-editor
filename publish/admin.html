@@ -187,7 +187,7 @@
       <div class="bars" id="bars-version"></div>
       <h2 style="font:600 16px/1.5 Georgia,serif;margin:16px 0 8px">机型分布</h2>
       <div class="bars" id="bars-model"></div>
-      <div class="hint">口径：同一匿名设备一天只算一次。数据来自安卓 App 启动与回到前台时的匿名上报（随机设备号 / 版本 / 机型 / Android 版本），不含书名、路径或书籍内容；可用上方切换查看「开放书库」或「EPUB 编辑器」，选「全部」为两者合并口径。免费站点休眠期间没有数据。</div>
+      <div class="hint">机型分布口径：最近活跃的 10 台设备（按最后上报时间滚动），新机型会即时进入；版本分布为全部设备累计口径。活跃度口径：同一匿名设备一天只算一次。数据来自安卓 App 启动与回到前台时的匿名上报（随机设备号 / 版本 / 机型 / Android 版本），不含书名、路径或书籍内容；可用上方切换查看「开放书库」或「EPUB 编辑器」，选「全部」为两者合并口径。免费站点休眠期间没有数据。</div>
       <div class="row" style="margin-top:12px"><button class="ghost" id="btn-stats-refresh">刷新统计</button></div>
       <div class="msg" id="stats-msg"></div>
     </div>
@@ -195,7 +195,14 @@
     <div id="panel-suggest" hidden>
       <div class="row" style="justify-content:space-between;margin-bottom:10px">
         <span class="hint" style="margin:0" id="sug-count">—</span>
-        <button class="ghost" id="btn-sug-refresh">刷新建议</button>
+        <span class="row" style="gap:6px">
+          <select id="sug-app" style="padding:6px 8px;border-radius:8px;border:1px solid var(--line,#ccc);background:var(--panel,#fff);color:inherit">
+            <option value="or">开放书库</option>
+            <option value="epub">EPUB 编辑器</option>
+            <option value="all">全部</option>
+          </select>
+          <button class="ghost" id="btn-sug-refresh">刷新建议</button>
+        </span>
       </div>
       <div id="sug-list"><div class="empty">加载中…</div></div>
       <div class="msg" id="sug-msg"></div>
@@ -505,9 +512,11 @@
   }
   function loadSuggest(){
     $('sug-msg').textContent = '加载中…';
-    api('/api/suggest/all').then(function(j){
+    var app = ($('sug-app') && $('sug-app').value) || 'or';
+    var label = app === 'epub' ? 'EPUB 编辑器' : (app === 'all' ? '全部来源' : '开放书库');
+    api('/api/suggest/all?app=' + encodeURIComponent(app)).then(function(j){
       var rows = j.items || [];
-      $('sug-count').textContent = '共 ' + rows.length + ' 条建议（最多显示最近 300 条）';
+      $('sug-count').textContent = label + '：共 ' + rows.length + ' 条建议（最多显示最近 300 条）';
       if (!rows.length) $('sug-list').innerHTML = '<div class="empty">还没有人提建议</div>';
       else $('sug-list').innerHTML = rows.map(function(r){
         return '<div class="sug-item"><div class="sug">'+esc(r.text)+'</div>'
@@ -521,6 +530,7 @@
   $('btn-stats-refresh').onclick = loadStats;
   if ($('stats-app')) $('stats-app').onchange = loadStats;
   $('btn-sug-refresh').onclick = loadSuggest;
+  if ($('sug-app')) $('sug-app').onchange = loadSuggest;
 
   // 打开页面：记住过密码就直接进全表；否则本机首次显示「设置密码」
   fetch('/api/admin/status', { cache:'no-store' })

@@ -18,6 +18,7 @@ import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Toast;
 
@@ -50,6 +51,7 @@ public class MainActivity extends BridgeActivity {
     /* 匿名使用统计：只报随机 UUID / 版本 / 机型 / Android 版本，不碰书名、路径或书库内容。
        与开放书库共用 /or/ping 和同一张统计表，用 app=epub 区分来源；12 小时节流，失败静默。 */
     private static final String PING_URL = "https://soshu.pythonanywhere.com/or/ping";
+    private static final String SUGGEST_URL = "https://soshu.pythonanywhere.com/api/suggest";
     private static final String PREF_NAME = "epub_editor";
     private static final long PING_INTERVAL_MS = 12L * 60L * 60L * 1000L;
     // 复用 Capacitor 自带 androidx FileProvider；apk_update → files/apk/（见 file_paths.xml）
@@ -74,6 +76,11 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         checkIntegrity(); // 必须在 super 之前：此时 WebView 还没加载页面
         super.onCreate(savedInstanceState);
+        try {
+            getBridge().getWebView().addJavascriptInterface(new SuggestBridge(), "EpubEditor");
+        } catch (Exception e) {
+            Log.i("EpubEditor", "suggest bridge skipped: " + e.getMessage());
+        }
         handleIncoming(getIntent(), true);
         if (integrityBad) showIntegrityGate();
         startupUpdateCheck(); // 冷启动强制更新门：联网失败不阻塞
@@ -536,7 +543,7 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void httpPostJson(String urlStr, String body, int timeout) throws Exception {
+    private String httpPostJson(String urlStr, String body, int timeout) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
         c.setConnectTimeout(timeout);
         c.setReadTimeout(timeout);
@@ -548,12 +555,46 @@ public class MainActivity extends BridgeActivity {
                 os.write(body.getBytes("UTF-8"));
             }
             if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+            StringBuilder out = new StringBuilder();
             try (InputStream in = c.getInputStream()) {
                 byte[] buf = new byte[256];
-                while (in.read(buf) > 0) { /* drain */ }
+                int n;
+                while ((n = in.read(buf)) > 0) out.append(new String(buf, 0, n, "UTF-8"));
             }
+            return out.toString();
         } finally {
             c.disconnect();
+        }
+    }
+
+    private String appVersionName() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return pi.versionName == null ? "" : pi.versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 网页端「意见反馈」调用；同步返回 "ok" 或错误文案（桥接线程可直接发网络请求）。 */
+    private class SuggestBridge {
+        @JavascriptInterface
+        public String submitSuggestion(String text, String contact) {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("app", "epub");
+                body.put("device_id", deviceId());
+                body.put("text", text == null ? "" : text.trim());
+                body.put("contact", contact == null ? "" : contact.trim());
+                body.put("version", appVersionName());
+                body.put("model", Build.MANUFACTURER + " " + Build.MODEL);
+                String res = httpPostJson(SUGGEST_URL, body.toString(), 10000);
+                return new JSONObject(res).optBoolean("ok") ? "ok" : "提交失败，请稍后再试";
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? "" : e.getMessage();
+                if (msg.contains("429")) return "提交太频繁，请一小时后再试";
+                return "提交失败：" + msg;
+            }
         }
     }
 

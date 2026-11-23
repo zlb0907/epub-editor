@@ -159,9 +159,16 @@ def init_db():
                 contact    TEXT NOT NULL DEFAULT '',
                 version    TEXT NOT NULL DEFAULT '',
                 model      TEXT NOT NULL DEFAULT '',
+                app        TEXT NOT NULL DEFAULT 'or',
                 created_at TEXT NOT NULL
             )""")
             c.execute("CREATE INDEX IF NOT EXISTS idx_suggest_time ON suggestions(created_at)")
+            try:
+                cols = {r[1] for r in c.execute("PRAGMA table_info(suggestions)").fetchall()}
+                if "app" not in cols:
+                    c.execute("ALTER TABLE suggestions ADD COLUMN app TEXT NOT NULL DEFAULT 'or'")
+            except Exception as _e:
+                print("suggest app column migration skipped:", _e)
     except Exception as e:                                    # noqa: BLE001
         _db_error = str(e)
 
@@ -482,23 +489,32 @@ def api_suggest_create():
         raise ApiError("建议内容太短（至少 4 个字）")
     if not rate_limit("suggest:" + did, 5, 3600000):
         raise ApiError("提交太频繁，请一小时后再试", 429)
+    app = clean(body.get("app"), 16) or "or"
+    if app not in ("or", "epub"):
+        app = "or"
     sid = str(uuid.uuid4())
     with _db_lock, connect() as c:
         c.execute("""INSERT INTO suggestions
-            (suggest_id, device_id, text, contact, version, model, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (suggest_id, device_id, text, contact, version, model, app, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (sid, did, text, clean(body.get("contact"), 120),
-             clean(body.get("version"), 24), clean(body.get("model"), 80), now()))
-    return jsonify(ok=True, suggest_id=sid)
+             clean(body.get("version"), 24), clean(body.get("model"), 80), app, now()))
+    return jsonify(ok=True, suggest_id=sid, app=app)
 
 
 @bp.route("/api/suggest/all")
 @admin_only
 def api_suggest_all():
     db_guard()
+    app = clean(request.args.get("app"), 16) or "all"
+    if app not in ("or", "epub", "all"):
+        app = "all"
+    where = "" if app == "all" else " WHERE app=?"
+    args = () if app == "all" else (app,)
     with connect() as c:
-        rows = c.execute("SELECT * FROM suggestions ORDER BY created_at DESC LIMIT 300").fetchall()
-    return jsonify(items=[dict(r) for r in rows])
+        rows = c.execute("SELECT * FROM suggestions" + where +
+                         " ORDER BY created_at DESC LIMIT 300", args).fetchall()
+    return jsonify(app=app, items=[dict(r) for r in rows])
 
 
 # ── 匿名使用统计：只记设备数 / 活跃度 / 版本机型，绝不收集书库内容 ──────────
@@ -568,9 +584,12 @@ def api_stats():
             "SELECT COALESCE(NULLIF(version,''),'未知') AS label, COUNT(*) AS n "
             "FROM usage_devices" + where + " GROUP BY label ORDER BY n DESC LIMIT 10",
             args).fetchall()]
+        # 机型分布按「最近活跃的 10 台设备」滚动统计，新设备上报后即可反映；
+        # 版本分布仍保持累计全量口径（看长期占比）。
         models = [dict(r) for r in c.execute(
-            "SELECT COALESCE(NULLIF(model,''),'未知') AS label, COUNT(*) AS n "
-            "FROM usage_devices" + where + " GROUP BY label ORDER BY n DESC LIMIT 10",
+            "SELECT COALESCE(NULLIF(model,''),'未知') AS label, COUNT(*) AS n FROM ("
+            "SELECT model FROM usage_devices" + where +
+            " ORDER BY last_seen DESC LIMIT 10) GROUP BY label ORDER BY n DESC LIMIT 10",
             args).fetchall()]
         trend = [dict(r) for r in c.execute(
             "SELECT day, COUNT(*) AS n FROM usage_daily WHERE day>=?" +

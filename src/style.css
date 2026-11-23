@@ -970,6 +970,10 @@ body.fullscreen .cm-gutters {
 .cm-inline-image img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
 .cm-inline-image.is-missing { color: var(--danger); font-size: 12px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--danger) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 8%, transparent); }
 
+.suggest-text { display:block; width:100%; min-height:116px; box-sizing:border-box; margin:10px 0 8px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; line-height:1.6; resize:vertical; }
+.suggest-contact { display:block; width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; }
+.suggest-actions { margin-top:12px; display:flex; justify-content:flex-end; }
+.suggest-msg { font-size:12px; color:var(--muted); min-height:18px; margin-top:8px; }
 .viewer-mask { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.88); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .viewer-mask[hidden] { display: none; }
 .viewer-box { width: 100%; max-width: 560px; display: flex; flex-direction: column; align-items: center; gap: 12px; }

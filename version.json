@@ -1,7 +1,7 @@
 {
-  "code": 5,
-  "name": "1.13.0",
-  "notes": "新增匿名使用统计，与开放书库共用管理面板（可切换查看）。只上报随机设备号/版本/机型，不含书籍内容。同签名覆盖安装不清空书库。",
+  "code": 6,
+  "name": "1.14.0",
+  "notes": "新增意见反馈（匿名提交到求书管理端）；管理端机型分布改为最近活跃 10 台滚动显示。同签名覆盖安装不清空书库。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://soshu.pythonanywhere.com/epub/EpubEditor.apk",
   "min_android": 22,

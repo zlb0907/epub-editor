@@ -59,6 +59,7 @@
         <button id="btn-merge-epub" class="drawer-head-btn" title="合并多本 EPUB">合并</button>
         <button id="btn-backups" class="drawer-head-btn" title="版本备份与整库备份">备份</button>
         <button id="btn-trash" class="drawer-head-btn" title="回收站">回收站</button>
+        <button id="btn-suggest" class="drawer-head-btn" title="意见反馈">建议</button>
         <button id="btn-close-drawer" class="icon-btn" title="关闭">✕</button>
       </div>
       <div id="doc-list" class="doc-list"></div>
@@ -229,6 +230,19 @@
         </div>
       </div>
     </div>
+
+    <div id="suggest-mask" class="drawer-mask" data-role="suggest-mask"></div>
+    <aside id="suggest-sheet" class="encoding-sheet suggest-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>意见反馈</span>
+        <button id="btn-close-suggest" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="encoding-hint">建议会匿名提交给开发者，不含书名、路径或书库内容。同一设备每小时最多 5 条。</div>
+      <textarea id="suggest-text" class="suggest-text" maxlength="1000" placeholder="写下你的建议或遇到的问题（至少 4 个字）"></textarea>
+      <input id="suggest-contact" class="suggest-contact" maxlength="120" placeholder="联系方式（选填）" />
+      <div class="suggest-actions"><button id="btn-suggest-submit" class="library-btn primary">提交建议</button></div>
+      <div id="suggest-msg" class="suggest-msg"></div>
+    </aside>
   </div>
   <script type="module" src="/src/main.js"></script>
 </body>
