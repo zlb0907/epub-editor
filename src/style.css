@@ -970,22 +970,6 @@ body.fullscreen .cm-gutters {
 .cm-inline-image img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
 .cm-inline-image.is-missing { color: var(--danger); font-size: 12px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, var(--danger) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--danger) 8%, transparent); }
 
-.wechat-body { flex:1; overflow-y:auto; padding:12px 16px; }
-.wechat-themes { display:flex; gap:8px; margin-bottom:12px; }
-.wechat-theme { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:9px 6px; border:1px solid var(--border); background:var(--bg-elev); color:var(--fg-muted); border-radius:8px; font-size:12px; cursor:pointer; }
-.wechat-theme.active { border-color:var(--accent); color:var(--accent); }
-.wechat-theme i { width:10px; height:10px; border-radius:50%; display:inline-block; }
-.wechat-toggle { display:flex; align-items:center; gap:6px; margin-bottom:10px; font-size:12px; color:var(--fg-muted); cursor:pointer; }
-.wechat-toggle input { accent-color:var(--accent); }
-.wechat-row { display:flex; align-items:center; gap:10px; margin:10px 0; font-size:13px; color:var(--fg-muted); }
-.wechat-row label { min-width:88px; }
-.wechat-row input[type=range] { flex:1; accent-color:var(--accent); }
-.wechat-preview-label { font-size:12px; color:var(--fg-muted); margin:16px 0 8px; }
-.wechat-preview { border:1px solid var(--border); border-radius:10px; padding:12px; background:#fff; max-height:44vh; overflow-y:auto; }
-.wechat-images { display:flex; flex-wrap:wrap; gap:6px; }
-.wechat-img-item, .wechat-img-empty { font-size:12px; color:var(--fg-muted); background:var(--bg-elev); border:1px solid var(--border); border-radius:6px; padding:6px 9px; }
-.wechat-actions { padding:10px 16px; border-top:1px solid var(--border); }
-.wechat-msg { font-size:12px; color:var(--fg-muted); min-height:18px; padding:0 16px 10px; }
 .suggest-text { display:block; width:100%; min-height:116px; box-sizing:border-box; margin:10px 0 8px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; line-height:1.6; resize:vertical; }
 .suggest-contact { display:block; width:100%; box-sizing:border-box; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; }
 .suggest-actions { margin-top:12px; display:flex; justify-content:flex-end; }

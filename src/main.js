@@ -11,7 +11,6 @@ import {
   encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
   mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
 } from './formats.js'
-import { buildWechatHtml, WECHAT_THEMES } from './wechat.js'
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import * as goal from './goal.js'
@@ -73,21 +72,6 @@ const els = {
   btnOpen: $('#btn-open'),
   btnSave: $('#btn-save'),
   btnExport: $('#btn-export'),
-  btnWechat: $('#btn-wechat'),
-  wechatSheet: $('#wechat-sheet'),
-  wechatMask: $('[data-role="wechat-mask"]'),
-  btnCloseWechat: $('#btn-close-wechat'),
-  wechatThemes: $('#wechat-themes'),
-  wechatFont: $('#wechat-font'),
-  wechatFontVal: $('#wechat-font-val'),
-  wechatLh: $('#wechat-lh'),
-  wechatLhVal: $('#wechat-lh-val'),
-  wechatPreview: $('#wechat-preview'),
-  wechatImages: $('#wechat-images'),
-  wechatImgCount: $('#wechat-img-count'),
-  btnWechatCopy: $('#btn-wechat-copy'),
-  wechatTitleToggle: $('#wechat-title-toggle'),
-  wechatMsg: $('#wechat-msg'),
   btnTheme: $('#btn-theme'),
   btnDocs: $('#btn-docs'),
   drawer: $('#drawer'),
@@ -198,38 +182,6 @@ const els = {
   btnMergeEpub: $('#btn-merge-epub'),
   mergeInput: $('#merge-input'),
 }
-
-// 公众号排版当前配置：存本机 localStorage，不入库不上传；读取失败静默回默认值
-const WECHAT_CFG_KEY = 'wzgf_wechat_cfg'
-const WECHAT_DEFAULT_CFG = { theme: 'mono', fontSize: 16, lineHeight: 1.75, includeTitle: false }
-function loadWechatCfg() {
-  const d = { ...WECHAT_DEFAULT_CFG }
-  try {
-    const raw = localStorage.getItem(WECHAT_CFG_KEY)
-    if (!raw) return d
-    const o = JSON.parse(raw)
-    d.theme = Object.prototype.hasOwnProperty.call(WECHAT_THEMES, o.theme) ? o.theme : d.theme
-    const fs = Number(o.fontSize)
-    if (isFinite(fs)) d.fontSize = Math.min(20, Math.max(13, fs))
-    const lh = Number(o.lineHeight)
-    if (isFinite(lh) && lh > 0) d.lineHeight = Math.min(2.2, Math.max(1.4, lh))
-    d.includeTitle = o.includeTitle === true
-  } catch (e) { /* 存储不可用或内容损坏：用默认值 */ }
-  return d
-}
-let wechatCfg = loadWechatCfg()
-function saveWechatCfg() {
-  try { localStorage.setItem(WECHAT_CFG_KEY, JSON.stringify(wechatCfg)) } catch (e) { /* 存储不可用则忽略 */ }
-}
-function syncWechatControls() {
-  if (!els.wechatFont) return
-  els.wechatFont.value = String(wechatCfg.fontSize)
-  els.wechatLh.value = String(Math.round(wechatCfg.lineHeight * 10))
-  els.wechatFontVal.textContent = String(wechatCfg.fontSize)
-  els.wechatLhVal.textContent = wechatCfg.lineHeight.toFixed(2)
-  if (els.wechatTitleToggle) els.wechatTitleToggle.checked = wechatCfg.includeTitle
-}
-let wechatBuilt = null
 
 const state = {
   tabs: [],          // 多标签：每项保存一篇文档的独立状态
@@ -813,74 +765,6 @@ async function handleFile(file) {
     toast('导入失败：文件格式无法识别')
   }
   els.fileInput.value = ''
-}
-
-/* ---------- 公众号排版 ---------- */
-function openWechatSheet() {
-  if (!els.wechatSheet) return
-  els.wechatSheet.classList.add('open')
-  els.wechatMask.classList.add('show')
-  els.wechatMsg.textContent = ''
-  syncWechatControls()
-  renderWechat()
-}
-function closeWechatSheet() {
-  if (!els.wechatSheet) return
-  els.wechatSheet.classList.remove('open')
-  els.wechatMask.classList.remove('show')
-}
-function renderWechatThemes() {
-  if (!els.wechatThemes) return
-  els.wechatThemes.innerHTML = Object.entries(WECHAT_THEMES).map(([key, t]) =>
-    `<button class="wechat-theme ${key === wechatCfg.theme ? 'active' : ''}" data-theme="${key}">` +
-    `<i style="background:${t.accent}"></i>${t.name}</button>`).join('')
-  els.wechatThemes.querySelectorAll('[data-theme]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      wechatCfg.theme = btn.dataset.theme
-      saveWechatCfg()
-      renderWechatThemes()
-      renderWechat()
-    })
-  })
-}
-function renderWechat() {
-  if (!els.wechatPreview) return
-  const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || ''
-  wechatBuilt = buildWechatHtml({
-    title,
-    content: getContent(),
-    theme: wechatCfg.theme,
-    fontSize: wechatCfg.fontSize,
-    lineHeight: wechatCfg.lineHeight,
-    includeTitle: wechatCfg.includeTitle,
-  })
-  els.wechatPreview.innerHTML = wechatBuilt.html
-  els.wechatImgCount.textContent = String(wechatBuilt.imageList.length)
-  els.wechatImages.innerHTML = wechatBuilt.imageList.length
-    ? wechatBuilt.imageList.map((n, i) => `<div class="wechat-img-item">图${i + 1} · ${escapeHtml(n)}</div>`).join('')
-    : '<div class="wechat-img-empty">正文没有图片标记</div>'
-  els.wechatFontVal.textContent = String(wechatCfg.fontSize)
-  els.wechatLhVal.textContent = wechatCfg.lineHeight.toFixed(2)
-}
-function copyWechatHtml() {
-  if (!wechatBuilt) { toast('请先生成排版'); return }
-  const bridge = window.EpubEditor && window.EpubEditor.copyHtml
-  if (typeof bridge !== 'function') {
-    // 浏览器调试环境：复制纯文本兜底
-    navigator.clipboard.writeText(wechatBuilt.plainText)
-      .then(() => { els.wechatMsg.textContent = '已复制纯文本（请在 App 内复制富文本）' })
-      .catch(() => { els.wechatMsg.textContent = '复制失败，请在 App 内使用' })
-    return
-  }
-  els.wechatMsg.textContent = '正在复制…'
-  setTimeout(() => {
-    try {
-      const r = bridge(wechatBuilt.html, wechatBuilt.plainText)
-      els.wechatMsg.textContent = r === 'ok' ? '已复制！打开公众号助手长按粘贴即可' : (r || '复制失败')
-    } catch (e) {
-      els.wechatMsg.textContent = '复制失败：' + (e.message || e)
-    }
-  }, 30)
 }
 
 async function doExport() {
@@ -2318,7 +2202,6 @@ function bindEvents() {
     if (els.trashSheet.classList.contains('open')) { closeTrashSheet(); return }
     if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
     if (els.suggestSheet && els.suggestSheet.classList.contains('open')) { closeSuggestSheet(); return }
-    if (els.wechatSheet && els.wechatSheet.classList.contains('open')) { closeWechatSheet(); return }
     if (els.encodingSheet.classList.contains('open')) { closeEncodingSheet(); return }
     if (document.body.classList.contains('fullscreen')) {
       e.preventDefault()
@@ -2382,30 +2265,6 @@ function bindEvents() {
   els.btnBackupExport.addEventListener('click', doBackupExport)
   els.btnBackupImport.addEventListener('click', () => els.restoreInput.click())
   els.restoreInput.addEventListener('change', (e) => doBackupImport(e.target.files[0]))
-  // 公众号排版
-  if (els.btnWechat) {
-    els.btnWechat.addEventListener('click', openWechatSheet)
-    els.btnCloseWechat.addEventListener('click', closeWechatSheet)
-    els.wechatMask.addEventListener('click', closeWechatSheet)
-    els.btnWechatCopy.addEventListener('click', copyWechatHtml)
-    els.wechatTitleToggle.addEventListener('change', () => {
-      wechatCfg.includeTitle = els.wechatTitleToggle.checked
-      saveWechatCfg()
-      renderWechat()
-    })
-    els.wechatFont.addEventListener('input', () => {
-      wechatCfg.fontSize = Number(els.wechatFont.value)
-      saveWechatCfg()
-      renderWechat()
-    })
-    els.wechatLh.addEventListener('input', () => {
-      wechatCfg.lineHeight = Number(els.wechatLh.value) / 10
-      saveWechatCfg()
-      renderWechat()
-    })
-    renderWechatThemes()
-    syncWechatControls()
-  }
   // 意见反馈
   if (els.btnSuggest) {
     els.btnSuggest.addEventListener('click', openSuggestSheet)

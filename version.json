@@ -1,7 +1,7 @@
 {
-  "code": 8,
-  "name": "1.15.1",
-  "notes": "换用 epub 字标新图标（书页承托 + 书签）；其余同 V1.15 公众号排版。",
+  "code": 9,
+  "name": "1.16.0",
+  "notes": "移除公众号排版功能，专注 EPUB 编辑；保留 epub 字标新图标。同签名覆盖安装不清空书库。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://soshu.pythonanywhere.com/epub/EpubEditor.apk",
   "min_android": 22,
