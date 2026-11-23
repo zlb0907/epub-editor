@@ -5,7 +5,7 @@ const DB_VERSION = 3
 const STORE = 'docs'
 const BACKUP_STORE = 'backups'
 const TRASH_STORE = 'trash'
-const MAX_BACKUPS_PER_DOC = 5
+const MAX_BACKUPS_PER_DOC = 20
 export const TRASH_TTL_DAYS = 30
 
 let dbPromise = null

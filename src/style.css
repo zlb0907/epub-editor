@@ -1010,3 +1010,24 @@ body.fullscreen .cm-gutters {
 }
 .meta-form input:focus, .meta-form textarea:focus, .meta-form select:focus { outline: none; border-color: var(--accent); }
 .meta-form textarea { resize: vertical; }
+
+/* 敏感词检测 */
+.sensitive-options { padding: 2px 16px 8px; }
+.sensitive-check { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg); cursor: pointer; }
+.sensitive-check input { accent-color: var(--accent); }
+.sensitive-add-row { display: flex; gap: 8px; padding: 0 12px 8px; }
+.sensitive-add-row input { flex: 1; min-width: 0; appearance: none; border: 1px solid var(--border); background: var(--bg-elev); color: var(--fg); font-size: 13px; padding: 8px 10px; border-radius: 8px; font-family: inherit; }
+.sensitive-add-row input:focus { outline: none; border-color: var(--accent); }
+.sensitive-add-row .drawer-head-btn { white-space: nowrap; }
+.sensitive-custom { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; min-height: 20px; }
+.sensitive-empty { font-size: 12px; color: var(--fg-muted); }
+.sensitive-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 4px 6px 4px 9px; border-radius: 14px; background: var(--bg-elev); border: 1px solid var(--border); color: var(--fg); }
+.sensitive-chip-del { appearance: none; border: none; background: transparent; color: var(--fg-muted); font-size: 11px; cursor: pointer; padding: 0 2px; }
+.sensitive-summary { font-size: 12px; color: var(--accent); padding: 2px 16px 6px; }
+.sensitive-results { max-height: 42vh; }
+.sensitive-item { padding: 10px 12px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-elev); cursor: pointer; }
+.sensitive-item-head { display: flex; align-items: center; gap: 8px; }
+.sensitive-word { font-size: 14px; font-weight: 600; color: var(--fg); }
+.sensitive-cat { font-size: 11px; color: var(--danger); border: 1px solid var(--danger); border-radius: 10px; padding: 1px 6px; }
+.sensitive-count { margin-left: auto; font-size: 12px; color: var(--fg-muted); }
+.sensitive-item-loc { font-size: 11px; color: var(--fg-muted); margin-top: 5px; }

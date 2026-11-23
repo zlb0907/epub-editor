@@ -14,6 +14,7 @@ import {
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import * as goal from './goal.js'
+import { scanSensitive, collectWords } from './sensitive.js'
 import './style.css'
 
 const $ = (sel) => document.querySelector(sel)
@@ -140,6 +141,18 @@ const els = {
   suggestContact: $('#suggest-contact'),
   btnSuggestSubmit: $('#btn-suggest-submit'),
   suggestMsg: $('#suggest-msg'),
+  // 敏感词检测
+  btnTools: $('#btn-tools'),
+  toolsSheet: $('#tools-sheet'),
+  toolsMask: $('[data-role="tools-mask"]'),
+  btnCloseTools: $('#btn-close-tools'),
+  sensitiveBuiltin: $('#sensitive-builtin'),
+  sensitiveInput: $('#sensitive-input'),
+  btnSensitiveAdd: $('#btn-sensitive-add'),
+  btnSensitiveScan: $('#btn-sensitive-scan'),
+  sensitiveCustom: $('#sensitive-custom'),
+  sensitiveSummary: $('#sensitive-summary'),
+  sensitiveResults: $('#sensitive-results'),
   trashSheet: $('#trash-sheet'),
   trashMask: $('[data-role="trash-mask"]'),
   btnCloseTrash: $('#btn-close-trash'),
@@ -2104,6 +2117,104 @@ function saveGoalTarget() {
   toast(`每日目标已设为 ${n} 字`)
 }
 
+/* ---------- 敏感词检测 ---------- */
+function loadCustomWords() {
+  try {
+    const v = JSON.parse(localStorage.getItem('wzgf-sensitive-custom') || '[]')
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []
+  } catch { return [] }
+}
+
+function saveCustomWords(words) {
+  try { localStorage.setItem('wzgf-sensitive-custom', JSON.stringify(words)) } catch { /* 存储不可用静默忽略 */ }
+}
+
+function renderCustomWords() {
+  if (!els.sensitiveCustom) return
+  const words = loadCustomWords()
+  els.sensitiveCustom.innerHTML = ''
+  if (!words.length) {
+    els.sensitiveCustom.innerHTML = '<span class="sensitive-empty">暂无自定义词</span>'
+    return
+  }
+  for (const w of words) {
+    const chip = document.createElement('span')
+    chip.className = 'sensitive-chip'
+    chip.textContent = w
+    const del = document.createElement('button')
+    del.className = 'sensitive-chip-del'
+    del.textContent = '✕'
+    del.title = '删除该词'
+    del.addEventListener('click', () => {
+      saveCustomWords(loadCustomWords().filter((x) => x !== w))
+      renderCustomWords()
+      runSensitiveScan()
+    })
+    chip.appendChild(del)
+    els.sensitiveCustom.appendChild(chip)
+  }
+}
+
+function addCustomWord() {
+  if (!els.sensitiveInput) return
+  const w = els.sensitiveInput.value.trim()
+  if (!w) return
+  const words = loadCustomWords()
+  if (!words.some((x) => x.toLowerCase() === w.toLowerCase())) words.push(w)
+  saveCustomWords(words)
+  els.sensitiveInput.value = ''
+  renderCustomWords()
+  runSensitiveScan()
+}
+
+function runSensitiveScan() {
+  if (!els.sensitiveResults || !els.sensitiveSummary) return
+  const useBuiltin = !els.sensitiveBuiltin || els.sensitiveBuiltin.checked
+  const custom = loadCustomWords()
+  const hits = scanSensitive(getContent(), { builtin: useBuiltin, custom })
+  const total = hits.reduce((s, h) => s + h.count, 0)
+  els.sensitiveSummary.textContent = hits.length
+    ? `命中 ${hits.length} 个词 / ${total} 处`
+    : (collectWords({ builtin: useBuiltin, custom }).length ? '未发现敏感词' : '请先添加词或启用内置词表')
+  els.sensitiveResults.innerHTML = ''
+  for (const hit of hits) {
+    const item = document.createElement('div')
+    item.className = 'sensitive-item'
+    const head = document.createElement('div')
+    head.className = 'sensitive-item-head'
+    head.innerHTML = `<span class="sensitive-word">${escapeHtml(hit.word)}</span><span class="sensitive-cat">${escapeHtml(hit.category)}</span><span class="sensitive-count">${hit.count} 处</span>`
+    const loc = document.createElement('div')
+    loc.className = 'sensitive-item-loc'
+    const lines = [...new Set(hit.positions.map((p) => p.line))]
+    loc.textContent = `行 ${lines.slice(0, 8).join('、')}${lines.length > 8 ? ' …' : ''} · 点此跳转`
+    item.addEventListener('click', () => jumpToPosition(hit.positions[0].from, hit.word.length))
+    item.appendChild(head)
+    item.appendChild(loc)
+    els.sensitiveResults.appendChild(item)
+  }
+}
+
+function jumpToPosition(from, len) {
+  closeToolsSheet()
+  view.dispatch({ selection: { anchor: from, head: from + (len || 0) }, scrollIntoView: true })
+  view.focus()
+}
+
+function openToolsSheet() {
+  if (document.body.classList.contains('fullscreen')) exitFullscreen()
+  renderCustomWords()
+  runSensitiveScan()
+  els.toolsSheet.classList.add('open')
+  els.toolsMask.classList.add('show')
+  els.toolsSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closeToolsSheet() {
+  els.toolsSheet.classList.remove('open')
+  els.toolsMask.classList.remove('show')
+  els.toolsSheet.setAttribute('aria-hidden', 'true')
+}
+
 function toggleTheme() {
   const current = document.documentElement.getAttribute('data-theme')
   const next = current === 'dark' ? 'light' : 'dark'
@@ -2271,6 +2382,18 @@ function bindEvents() {
     els.btnCloseSuggest.addEventListener('click', closeSuggestSheet)
     els.suggestMask.addEventListener('click', closeSuggestSheet)
     els.btnSuggestSubmit.addEventListener('click', submitSuggestion)
+  }
+  // 敏感词检测
+  if (els.btnTools) {
+    els.btnTools.addEventListener('click', openToolsSheet)
+    els.btnCloseTools.addEventListener('click', closeToolsSheet)
+    els.toolsMask.addEventListener('click', closeToolsSheet)
+    els.btnSensitiveAdd.addEventListener('click', addCustomWord)
+    els.sensitiveInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addCustomWord() }
+    })
+    if (els.sensitiveBuiltin) els.sensitiveBuiltin.addEventListener('change', runSensitiveScan)
+    els.btnSensitiveScan.addEventListener('click', runSensitiveScan)
   }
   // 回收站
   els.btnTrash.addEventListener('click', openTrashSheet)
