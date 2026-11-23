@@ -18,6 +18,7 @@
         <button id="btn-open" class="icon-btn" title="打开文件">打开</button>
         <button id="btn-save" class="icon-btn" title="另存为">保存</button>
         <button id="btn-export" class="icon-btn" title="导出">导出</button>
+        <button id="btn-wechat" class="icon-btn" title="公众号排版" aria-label="公众号排版">微</button>
         <button id="btn-find" class="icon-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
         <button id="btn-theme" class="icon-btn" title="夜间模式">🌙</button>
         <button id="btn-book" class="icon-btn" title="书籍管理（大纲/图片/元数据）" aria-label="书籍管理">📖</button>
@@ -232,6 +233,32 @@
     </div>
 
     <div id="suggest-mask" class="drawer-mask" data-role="suggest-mask"></div>
+    <div id="wechat-mask" class="drawer-mask" data-role="wechat-mask"></div>
+    <aside id="wechat-sheet" class="encoding-sheet wechat-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>公众号排版</span>
+        <button id="btn-close-wechat" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="wechat-body">
+        <div class="wechat-themes" id="wechat-themes"></div>
+        <label class="wechat-toggle"><input id="wechat-title-toggle" type="checkbox" /> 正文顶部放标题（默认关，避免与公众号标题重复）</label>
+        <div class="wechat-row">
+          <label>字号 <span id="wechat-font-val">16</span>px</label>
+          <input id="wechat-font" type="range" min="13" max="20" step="1" value="16" />
+        </div>
+        <div class="wechat-row">
+          <label>行距 <span id="wechat-lh-val">1.75</span></label>
+          <input id="wechat-lh" type="range" min="14" max="22" step="1" value="17.5" />
+        </div>
+        <div class="wechat-preview-label">手机预览 · 375px</div>
+        <div id="wechat-preview" class="wechat-preview"></div>
+        <div class="wechat-preview-label">本文图片 <span id="wechat-img-count">0</span> 张（粘贴后到公众号对应位置插图）</div>
+        <div id="wechat-images" class="wechat-images"></div>
+      </div>
+      <div class="wechat-actions"><button id="btn-wechat-copy" class="library-btn primary">复制排版到剪贴板</button></div>
+      <div id="wechat-msg" class="wechat-msg"></div>
+    </aside>
+
     <aside id="suggest-sheet" class="encoding-sheet suggest-sheet" aria-hidden="true">
       <div class="drawer-head">
         <span>意见反馈</span>

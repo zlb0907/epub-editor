@@ -1,7 +1,7 @@
 {
-  "code": 6,
-  "name": "1.14.0",
-  "notes": "新增意见反馈（匿名提交到求书管理端）；管理端机型分布改为最近活跃 10 台滚动显示。同签名覆盖安装不清空书库。",
+  "code": 7,
+  "name": "1.15.0",
+  "notes": "新增公众号排版：3套主题+手机预览+一键复制富文本；排版偏好本机记住；EPUB 卷/章标记自动转小标题；正文标题默认不放，避免与公众号标题重复。图片以占位块提示，粘贴后手动插图。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://soshu.pythonanywhere.com/epub/EpubEditor.apk",
   "min_android": 22,

@@ -1,6 +1,8 @@
 package com.epub.editor;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.content.Intent;
@@ -578,6 +580,23 @@ public class MainActivity extends BridgeActivity {
 
     /** 网页端「意见反馈」调用；同步返回 "ok" 或错误文案（桥接线程可直接发网络请求）。 */
     private class SuggestBridge {
+        /** 公众号排版：把渲染好的富文本写进系统剪贴板（带 text/html MIME）。 */
+        @JavascriptInterface
+        public String copyHtml(String html, String plain) {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm == null) return "复制失败：剪贴板不可用";
+                ClipData clip = ClipData.newHtmlText(
+                        "公众号排版",
+                        plain == null ? "" : plain,
+                        html == null ? "" : html);
+                cm.setPrimaryClip(clip);
+                return "ok";
+            } catch (Exception e) {
+                return "复制失败：" + e.getMessage();
+            }
+        }
+
         @JavascriptInterface
         public String submitSuggestion(String text, String contact) {
             try {
