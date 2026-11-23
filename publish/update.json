@@ -1,1 +1,1 @@
-{"code":7,"name":"1.15.0","notes":"新增公众号排版：3套主题+手机预览+一键复制富文本；排版偏好本机记住；EPUB 卷/章标记自动转小标题；正文标题默认不放，避免与公众号标题重复。图片以占位块提示，粘贴后手动插图。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"6668a6bbc4648cd5712987fe6b8fb110e4f18c237e32777ca330e099c24ca6af","fallback_url":"","min_android":22,"force":true}
+{"code":8,"name":"1.15.1","notes":"换用 epub 字标新图标（书页承托 + 书签）；其余同 V1.15 公众号排版。","url":"https://soshu.pythonanywhere.com/epub/EpubEditor.apk","sha256":"dec574ca153ee28a41140383360c8066e65640963efd4b04c1b27c05371739e9","fallback_url":"","min_android":22,"force":true}
