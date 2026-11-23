@@ -952,3 +952,40 @@ def epub_download_page():
         "<p>安装包：" + size + "</p>"
         "<p><a href='/epub/EpubEditor.apk'>下载最新版 APK</a></p>",
         200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"})
+
+
+# ── EPUB 编辑器 PC 端更新源 ────────────────────────────────────────────
+# /epub/pc/pc-update.json  更新清单（冷启动检查）
+# /epub/pc/pc-patch.json   业务补丁（dist + electron 壳，sha256 校验）
+# 与安卓同一口径：只读固定文件，不拼接用户输入；实时读盘，发版无需 Reload。
+EPUB_PC_DIR = os.path.join(EPUB_DIR, "pc")
+
+
+def read_epub_pc_file(name):
+    try:
+        with open(os.path.join(EPUB_PC_DIR, name), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+@bp.route("/epub/pc/pc-update.json")
+def api_epub_pc_update_manifest():
+    raw = read_epub_pc_file("pc-update.json")
+    if raw is None:
+        return Response("尚未上传 pc-update.json", 404,
+                        {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"})
+    return Response(raw, 200, dict(OR_HEADERS,
+                                   **{"Content-Type": "application/json; charset=utf-8"}))
+
+
+@bp.route("/epub/pc/pc-patch.json")
+def api_epub_pc_patch():
+    raw = read_epub_pc_file("pc-patch.json")
+    if raw is None:
+        return Response("尚未上传 pc-patch.json", 404,
+                        {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"})
+    return Response(raw, 200, dict(OR_HEADERS, **{
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="pc-patch.json"',
+    }))
