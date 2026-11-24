@@ -314,12 +314,14 @@ export function volumeMark(title) {
 
 /* ---------- 从 TXT 正文识别章节标题 ----------
  * 只处理独占一行的标题，避免误伤正文里出现的「第一章」字样。
- * 已带 ⟦CH:/⟦VOL:/⟦IMG: 标记的行跳过，可重复点击不叠加。
- * 返回 { text, chapters, volumes, changed }，text 为写回标记后的正文。
+ * 自带「空章清理」：TXT 前置目录里每行都是「第X章 标题」，
+ * 目录项与紧随其后的正文标题同名且中间无正文——这类行直接删除；
+ * 其它零正文的标记还原成普通文字，不生成 0 字章节。
+ * 返回 { text, chapters, volumes, changed, removed }。
  */
 export function autoDetectChapters(text) {
   const src = String(text || '')
-  if (!src) return { text: src, chapters: 0, volumes: 0, changed: 0 }
+  if (!src) return { text: src, chapters: 0, volumes: 0, changed: 0, removed: 0 }
   const nl = src.includes('\r\n') ? '\r\n' : '\n'
   const lines = src.split(/\r?\n/)
   const NUM = '[0-9零〇一二三四五六七八九十百千万两]'
@@ -327,22 +329,56 @@ export function autoDetectChapters(text) {
   const volRe = new RegExp(`^\\s*(第\\s*${NUM}+\\s*卷${TAIL})\\s*$`)
   const chRe = new RegExp(`^\\s*(第\\s*${NUM}+\\s*[章节回篇]${TAIL})\\s*$`)
   const namedRe = new RegExp(`^\\s*((?:序\\s*章|序\\s*言|楔\\s*子|引\\s*子|尾\\s*声|番\\s*外|后\\s*记|结\\s*语|终\\s*章)${TAIL})\\s*$`)
-  let chapters = 0, volumes = 0, changed = 0
-  const out = lines.map((line) => {
-    if (/⟦(?:VOL|CH|IMG):/.test(line)) return line
+
+  // 候选包含：本次识别出的标题行 + 正文里已有的 CH/VOL 标记行（便于清理历史空章）
+  const cands = []
+  lines.forEach((line, i) => {
+    const existing = line.match(/^⟦(CH|VOL):([^⟧\r\n]*)⟧$/)
+    if (existing) {
+      cands.push({ line: i, type: existing[1] === 'VOL' ? 'vol' : 'ch', title: existing[2], original: existing[2], existing: true })
+      return
+    }
+    if (/⟦(?:VOL|CH|IMG):/.test(line)) return
     let m = line.match(volRe)
-    if (m) {
-      volumes++; changed++
-      return volumeMark(m[1].trim())
-    }
+    if (m) { cands.push({ line: i, type: 'vol', title: m[1].trim(), original: line, existing: false }); return }
     m = line.match(chRe) || line.match(namedRe)
-    if (m) {
-      chapters++; changed++
-      return chapterMark(m[1].trim())
-    }
-    return line
+    if (m) cands.push({ line: i, type: 'ch', title: m[1].trim(), original: line, existing: false })
   })
-  return { text: out.join(nl), chapters, volumes, changed }
+  if (!cands.length) return { text: src, chapters: 0, volumes: 0, changed: 0, removed: 0 }
+
+  // 先判定每个候选是否为「空标题」（卷后紧跟章是合法结构，不算空）
+  cands.forEach((c, k) => {
+    const next = cands[k + 1]
+    const nextLine = next ? next.line : lines.length
+    let bodyChars = 0
+    for (let j = c.line + 1; j < nextLine; j++) {
+      const l = lines[j].replace(/⟦(?:VOL|CH|IMG):[^⟧]*⟧/g, '').trim()
+      if (l) bodyChars += l.length
+    }
+    c.empty = bodyChars === 0 && !(c.type === 'vol' && next && next.type === 'ch')
+    c.next = next
+    c.prev = k > 0 ? cands[k - 1] : null
+  })
+
+  const out = lines.slice()
+  let chapters = 0, volumes = 0, changed = 0, removed = 0
+  for (const c of cands) {
+    if (c.empty) {
+      // 连续空标题 → 整块都是目录；与下一章同名 → 重复目录项。两者都直接删行。
+      // 孤立空标题（既非目录块也不与下章同名）→ 还原为普通文字，不丢内容。
+      const inTocBlock = (c.prev && c.prev.empty) || (c.next && c.next.empty)
+      const dupToc = c.next && c.next.title === c.title
+      out[c.line] = (inTocBlock || dupToc) ? null : c.original
+      removed++
+      continue
+    }
+    if (!c.existing) {
+      out[c.line] = c.type === 'vol' ? volumeMark(c.title) : chapterMark(c.title)
+      changed++
+    }
+    if (c.type === 'vol') volumes++; else chapters++
+  }
+  return { text: out.filter((l) => l !== null).join(nl), chapters, volumes, changed, removed }
 }
 
 // 按出现顺序解析卷与章节标记（供多级大纲与嵌套目录使用）

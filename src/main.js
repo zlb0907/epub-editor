@@ -1610,8 +1610,9 @@ function bindOutlineEvents() {
 // 从正文独占一行的「第X章/第X卷」标题生成目录标记，随后可在大纲里核对修改
 function detectChapters() {
   if (readOnlyBlock()) return
-  const result = autoDetectChapters(getContent())
-  if (!result.changed) {
+  const before = getContent()
+  const result = autoDetectChapters(before)
+  if (!result.changed && !result.removed) {
     toast('没找到可识别的章节标题（需独占一行，如「第一章 初入江湖」）')
     return
   }
@@ -1623,7 +1624,8 @@ function detectChapters() {
   refreshBookPane()
   updateTocButton()
   updateStats()
-  toast(`已识别 ${result.chapters} 章${result.volumes ? `、${result.volumes} 卷` : ''}，请在大纲核对`)
+  const cleaned = result.removed ? `，清理 ${result.removed} 个空章/重复目录` : ''
+  toast(`已识别 ${result.chapters} 章${result.volumes ? `、${result.volumes} 卷` : ''}${cleaned}，请在大纲核对`)
 }
 
 function addChapter() {
