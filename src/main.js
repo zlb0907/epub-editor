@@ -10,6 +10,7 @@ import {
   parseFile, buildTextExport, buildEpubExport, formatLabel, decodeWithEncoding,
   encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
   mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
+  autoDetectChapters,
 } from './formats.js'
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
@@ -72,6 +73,7 @@ const els = {
   btnNew: $('#btn-new'),
   btnOpen: $('#btn-open'),
   btnSave: $('#btn-save'),
+  btnSaveAs: $('#btn-save-as'),
   btnExport: $('#btn-export'),
   btnTheme: $('#btn-theme'),
   btnDocs: $('#btn-docs'),
@@ -161,6 +163,7 @@ const els = {
   // 大纲 / 书籍管理
   btnOutlineAdd: $('#btn-outline-add'),
   btnOutlineAddVol: $('#btn-outline-add-vol'),
+  btnOutlineDetect: $('#btn-outline-detect'),
   tabOutline: $('#tab-outline'),
   tabImages: $('#tab-images'),
   tabInfo: $('#tab-info'),
@@ -780,34 +783,68 @@ async function handleFile(file) {
   els.fileInput.value = ''
 }
 
+// 导出统一出口：任何格式的文档，点「导出」都生成 EPUB
 async function doExport() {
   if (readOnlyBlock()) return
   const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
   const content = getContent()
   await saveCurrent(true)
+  toast('正在生成 EPUB…')
   let built
-  if (state.currentFormat === 'epub') {
-    toast('正在生成 EPUB…')
+  try {
     built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {}, {
       cssFiles: state.cssFiles || {},
       htmlParts: state.htmlParts || [],
       originalTexts: state.originalTexts || [],
     })
-  } else {
-    built = buildTextExport(title, content, state.currentFormat)
+  } catch (err) {
+    console.error(err)
+    toast('EPUB 生成失败，请重试')
+    return
   }
+  await outputFile(built, '导出')
+}
+
+// 另存为：按打开时的格式输出，TXT 只出 TXT、MD 只出 MD、EPUB 只出 EPUB
+async function doSaveAs() {
+  if (readOnlyBlock()) return
+  const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
+  const content = getContent()
+  await saveCurrent(true)
+  const fmt = state.currentFormat
+  let built
+  if (fmt === 'epub') {
+    toast('正在生成 EPUB…')
+    try {
+      built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {}, {
+        cssFiles: state.cssFiles || {},
+        htmlParts: state.htmlParts || [],
+        originalTexts: state.originalTexts || [],
+      })
+    } catch (err) {
+      console.error(err)
+      toast('EPUB 生成失败，请重试')
+      return
+    }
+  } else {
+    built = buildTextExport(title, content, fmt === 'md' ? 'md' : 'txt')
+  }
+  await outputFile(built, '另存为')
+}
+
+async function outputFile(built, action) {
   try {
     const result = await exportFile(built.blob, built.filename)
     if (result.cancelled) {
-      toast(`已取消导出「${result.filename}」`)
+      toast(`已取消${action}「${result.filename}」`)
     } else if (result.mode === 'share') {
-      toast(`已生成「${result.filename}」· 选择「保存到文件」即可存到手机`)
+      toast(`已${action}「${result.filename}」· 选择「保存到文件」即可存到手机`)
     } else {
-      toast(`已导出「${result.filename}」`)
+      toast(`已${action}「${result.filename}」`)
     }
   } catch (err) {
     console.error(err)
-    toast('导出失败，请重试')
+    toast(`${action}失败，请重试`)
   }
 }
 
@@ -1570,6 +1607,25 @@ function bindOutlineEvents() {
   })
 }
 
+// 从正文独占一行的「第X章/第X卷」标题生成目录标记，随后可在大纲里核对修改
+function detectChapters() {
+  if (readOnlyBlock()) return
+  const result = autoDetectChapters(getContent())
+  if (!result.changed) {
+    toast('没找到可识别的章节标题（需独占一行，如「第一章 初入江湖」）')
+    return
+  }
+  state.isLoading = true
+  setContent(result.text)
+  state.isLoading = false
+  state.dirty = true
+  saveCurrent(true)
+  refreshBookPane()
+  updateTocButton()
+  updateStats()
+  toast(`已识别 ${result.chapters} 章${result.volumes ? `、${result.volumes} 卷` : ''}，请在大纲核对`)
+}
+
 function addChapter() {
   const volumes = splitStructure(getContent())
   const target = volumes[volumes.length - 1] || { title: '', implicit: true, chapters: [] }
@@ -2276,6 +2332,7 @@ function bindEvents() {
   els.title.addEventListener('input', () => markDirty())
   els.btnNew.addEventListener('click', newDoc)
   els.btnSave.addEventListener('click', () => saveCurrent(false))
+  els.btnSaveAs.addEventListener('click', doSaveAs)
   els.btnExport.addEventListener('click', doExport)
   els.btnTheme.addEventListener('click', toggleTheme)
   els.btnDocs.addEventListener('click', openDrawer)
@@ -2417,6 +2474,7 @@ function bindEvents() {
     els.tocMask.addEventListener('click', closeTocSheet)
     if (els.btnOutlineAdd) els.btnOutlineAdd.addEventListener('click', addChapter)
     if (els.btnOutlineAddVol) els.btnOutlineAddVol.addEventListener('click', addVolume)
+    if (els.btnOutlineDetect) els.btnOutlineDetect.addEventListener('click', detectChapters)
     if (els.tabOutline) els.tabOutline.addEventListener('click', () => switchBookTab('outline'))
     if (els.tabImages) els.tabImages.addEventListener('click', () => switchBookTab('images'))
     if (els.btnImageAdd) els.btnImageAdd.addEventListener('click', () => pickImage({ type: 'add' }))

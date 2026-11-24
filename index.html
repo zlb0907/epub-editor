@@ -16,8 +16,9 @@
       <div class="topbar-actions">
         <button id="btn-new" class="icon-btn" title="新建">＋</button>
         <button id="btn-open" class="icon-btn" title="打开文件">打开</button>
-        <button id="btn-save" class="icon-btn" title="另存为">保存</button>
-        <button id="btn-export" class="icon-btn" title="导出">导出</button>
+        <button id="btn-save" class="icon-btn" title="保存到书库">保存</button>
+        <button id="btn-save-as" class="icon-btn" title="另存为文件（按打开格式：TXT→TXT，MD→MD，EPUB→EPUB）">另存</button>
+        <button id="btn-export" class="icon-btn" title="导出为 EPUB（任何格式都生成 EPUB）">导出</button>
         <button id="btn-find" class="icon-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
         <button id="btn-tools" class="icon-btn" title="敏感词检测" aria-label="敏感词检测">🛠</button>
         <button id="btn-theme" class="icon-btn" title="夜间模式">🌙</button>
@@ -117,10 +118,11 @@
       </div>
       <div id="book-outline-pane">
         <div class="outline-toolbar">
+          <button id="btn-outline-detect" class="drawer-head-btn" title="从正文识别独占一行的「第X章 / 第X卷」标题，生成目录标记">识别章节</button>
           <button id="btn-outline-add-vol" class="drawer-head-btn" title="在末尾新增卷">＋卷</button>
           <button id="btn-outline-add" class="drawer-head-btn" title="在末尾新增章节">＋章节</button>
         </div>
-        <div class="encoding-hint">✎ 改名，↑↓ 排序，✕ 删除，点标题跳转。改动即时保存，导出 EPUB 按此结构生成目录。</div>
+        <div class="encoding-hint">先点「识别章节」从正文提取目录，再 ✎ 改名、↑↓ 排序、✕ 删除，点标题可跳转。改动即时保存；「导出」按此结构生成 EPUB，「另存」保留原格式。</div>
         <div id="toc-list" class="encoding-list outline-list"></div>
       </div>
       <div id="book-images-pane" hidden>

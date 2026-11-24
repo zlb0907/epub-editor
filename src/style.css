@@ -64,6 +64,8 @@ body {
   align-items: center;
   gap: 8px;
   font-weight: 600;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .brand-mark {
@@ -102,8 +104,10 @@ body {
   white-space: nowrap;
 }
 
-@media (max-width: 400px) {
+@media (max-width: 560px) {
   .brand-name { display: none; }
+}
+@media (max-width: 400px) {
   .icon-btn { padding: 7px 5px; font-size: 13px; min-width: 28px; }
 }
 

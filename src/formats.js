@@ -312,6 +312,39 @@ export function volumeMark(title) {
   return `⟦VOL:${t}⟧`
 }
 
+/* ---------- 从 TXT 正文识别章节标题 ----------
+ * 只处理独占一行的标题，避免误伤正文里出现的「第一章」字样。
+ * 已带 ⟦CH:/⟦VOL:/⟦IMG: 标记的行跳过，可重复点击不叠加。
+ * 返回 { text, chapters, volumes, changed }，text 为写回标记后的正文。
+ */
+export function autoDetectChapters(text) {
+  const src = String(text || '')
+  if (!src) return { text: src, chapters: 0, volumes: 0, changed: 0 }
+  const nl = src.includes('\r\n') ? '\r\n' : '\n'
+  const lines = src.split(/\r?\n/)
+  const NUM = '[0-9零〇一二三四五六七八九十百千万两]'
+  const TAIL = '(?:[\\s　:：.、·\\-—]+[^\\r\\n]{0,40})?'
+  const volRe = new RegExp(`^\\s*(第\\s*${NUM}+\\s*卷${TAIL})\\s*$`)
+  const chRe = new RegExp(`^\\s*(第\\s*${NUM}+\\s*[章节回篇]${TAIL})\\s*$`)
+  const namedRe = new RegExp(`^\\s*((?:序\\s*章|序\\s*言|楔\\s*子|引\\s*子|尾\\s*声|番\\s*外|后\\s*记|结\\s*语|终\\s*章)${TAIL})\\s*$`)
+  let chapters = 0, volumes = 0, changed = 0
+  const out = lines.map((line) => {
+    if (/⟦(?:VOL|CH|IMG):/.test(line)) return line
+    let m = line.match(volRe)
+    if (m) {
+      volumes++; changed++
+      return volumeMark(m[1].trim())
+    }
+    m = line.match(chRe) || line.match(namedRe)
+    if (m) {
+      chapters++; changed++
+      return chapterMark(m[1].trim())
+    }
+    return line
+  })
+  return { text: out.join(nl), chapters, volumes, changed }
+}
+
 // 按出现顺序解析卷与章节标记（供多级大纲与嵌套目录使用）
 export function findStructure(text) {
   const out = []
