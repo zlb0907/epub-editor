@@ -563,6 +563,21 @@ function w3cdtf(date = new Date()) {
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
+// 用户填写的出版日期：只接受 W3CDTF 合法形式（YYYY / YYYY-MM / YYYY-MM-DD / ISO 8601），否则回退当前时间
+function bookDate(value) {
+  const s = String(value || '').trim()
+  if (/^\d{4}$/.test(s) || /^\d{4}-\d{2}$/.test(s) || /^\d{4}-\d{2}-\d{2}$/.test(s) || /^\d{4}-\d{2}-\d{2}T/.test(s)) return s
+  return w3cdtf()
+}
+
+// 用户填的 ISBN/编号 → 「isbn: 编号」；已是 urn:/isbn:/https: 等带前缀的直接沿用；留空用标准 UUID
+function bookIdentifier(value, uuid) {
+  const s = String(value || '').trim().replace(/[\r\n<>]/g, '')
+  if (!s) return `urn:uuid:${uuid}`
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return s
+  return `isbn: ${s}`
+}
+
 function makeOpf(title, chapters, imageNames = [], meta = {}, uid = makeUuid()) {
   const hasCover = !!meta.cover && imageNames.includes(meta.cover)
   const manifest = [
@@ -573,16 +588,17 @@ function makeOpf(title, chapters, imageNames = [], meta = {}, uid = makeUuid()) 
     ),
   ].join('\n')
   const spine = chapters.map((c) => `    <itemref idref="${c.id}"/>`).join('\n')
-  const creator = meta.author ? `    <dc:creator>${escapeXml(meta.author)}</dc:creator>\n` : ''
+  const creator = meta.author ? `    <dc:creator id="creator">${escapeXml(meta.author)}</dc:creator>\n    <meta refines="#creator" property="role" scheme="marc:relators">aut</meta>\n` : ''
+  const publisher = meta.publisher ? `    <dc:publisher>${escapeXml(meta.publisher)}</dc:publisher>\n` : ''
   const desc = meta.description ? `    <dc:description>${escapeXml(meta.description)}</dc:description>\n` : ''
   const coverMeta = hasCover ? '    <meta name="cover" content="img' + imageNames.indexOf(meta.cover) + '"/>\n' : ''
-  const date = w3cdtf()
+  const date = bookDate(meta.date)
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="BookId">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
     <dc:title>${escapeXml(title)}</dc:title>
-${creator}${desc}    <dc:language>zh-CN</dc:language>
-    <dc:identifier id="BookId">urn:uuid:${uid}</dc:identifier>
+${creator}${publisher}${desc}    <dc:language>zh-CN</dc:language>
+    <dc:identifier id="BookId">${escapeXml(uid)}</dc:identifier>
     <dc:date>${date}</dc:date>
 ${coverMeta}  </metadata>
   <manifest>
@@ -594,7 +610,7 @@ ${spine}
 </package>`
 }
 
-function makeNcx(title, navTree, uid = makeUuid()) {
+function makeNcx(title, navTree, identifier = bookIdentifier('', makeUuid())) {
   let order = 0
   const renderNodes = (nodes, indent = '    ') =>
     nodes
@@ -613,7 +629,7 @@ ${indent}</navPoint>`
   return `<?xml version="1.0" encoding="UTF-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
   <head>
-    <meta name="dtb:uid" content="urn:uuid:${uid}"/>
+    <meta name="dtb:uid" content="${escapeXml(identifier)}"/>
   </head>
   <docTitle><text>${escapeXml(title)}</text></docTitle>
   <navMap>
@@ -649,30 +665,51 @@ ${render(navTree)}
 </html>`
 }
 
+// 扉页（title page）：官方 EPUB 常见的前置页，展示书名/作者/出版社/日期
+function buildTitlePage(title, meta = {}) {
+  const line = (label, value) => value ? `<p>${escapeHtml(label)}：${escapeHtml(value)}</p>\n` : ''
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
+<head><title>${escapeXml(title)}</title><meta charset="utf-8"/></head>
+<body epub:type="titlepage">
+<h1>${escapeHtml(title)}</h1>
+${line('作者', meta.author)}${line('出版社', meta.publisher)}${line('出版日期', meta.date)}
+</body>
+</html>`
+}
+
 function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid = makeUuid()) {
   const hasCover = !!meta.cover && imageNames.includes(meta.cover)
-  const date = w3cdtf()
-  const modified = date
+  const date = bookDate(meta.date)
+  const modified = w3cdtf()
   const manifest = [
     '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
+    '    <item id="titlepage" href="title_page.xhtml" media-type="application/xhtml+xml"/>',
     ...chapters.map((c) => `    <item id="${c.id}" href="${c.href}" media-type="application/xhtml+xml"/>`),
     ...imageNames.map((n, i) =>
       `    <item id="img${i}" href="images/${escapeXml(n)}" media-type="${guessImageMime(n)}"${hasCover && n === meta.cover ? ' properties="cover-image"' : ''}/>`
     ),
   ].join('\n')
-  const spine = chapters.map((c) => `    <itemref idref="${c.id}"/>`).join('\n')
-  const creator = meta.author ? `    <dc:creator>${escapeXml(meta.author)}</dc:creator>\n` : ''
+  const spine = '    <itemref idref="titlepage" linear="yes"/>\n' + chapters.map((c) => `    <itemref idref="${c.id}"/>`).join('\n')
+  const creator = meta.author ? `    <dc:creator id="creator">${escapeXml(meta.author)}</dc:creator>\n    <meta refines="#creator" property="role" scheme="marc:relators">aut</meta>\n` : ''
+  const publisher = meta.publisher ? `    <dc:publisher>${escapeXml(meta.publisher)}</dc:publisher>\n` : ''
   const desc = meta.description ? `    <dc:description>${escapeXml(meta.description)}</dc:description>\n` : ''
   const coverMeta = hasCover ? '    <meta name="cover" content="img' + imageNames.indexOf(meta.cover) + '"/>\n' : ''
   return `<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" xmlns:dcterms="http://purl.org/dc/terms/" version="3.0" unique-identifier="BookId" xml:lang="zh-CN">
-  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-    <dc:title>${escapeXml(title)}</dc:title>
-${creator}${desc}    <dc:language>zh-CN</dc:language>
-    <dc:identifier id="BookId">urn:uuid:${uid}</dc:identifier>
-    <dc:date>${date}</dc:date>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dcterms="http://purl.org/dc/terms/" version="3.0" unique-identifier="BookId" xml:lang="zh-CN" prefix="schema: http://schema.org/">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <dc:identifier id="BookId">${escapeXml(uid)}</dc:identifier>
+    <dc:title id="book-title">${escapeXml(title)}</dc:title>
+    <dc:language>zh-CN</dc:language>
+${creator}${publisher}${desc}    <dc:date id="book-date">${date}</dc:date>
     <meta property="dcterms:modified">${modified}</meta>
+    <meta property="schema:accessMode">textual</meta>
+    <meta property="schema:accessModeSufficient">textual</meta>
+    <meta property="schema:accessibilityFeature">readingOrder</meta>
+    <meta property="schema:accessibilityFeature">structuralNavigation</meta>
+    <meta property="schema:accessibilityFeature">tableOfContents</meta>
 ${coverMeta}  </metadata>
   <manifest>
 ${manifest}
@@ -793,8 +830,19 @@ async function parseEpub(file) {
   const manifest = {}
   let spine = []
   let ncxHref = null
+  const bookMeta = {}
   if (files[opfPath]) {
     const opf = await files[opfPath].async('string')
+    // 提取标准 dc 元数据，供重新导出时保留（官方书的作者/出版社/ISBN/日期不丢）
+    const dc = (tag) => {
+      const m = opf.match(new RegExp(`<dc:${tag}\\b[^>]*>([\\s\\S]*?)<\\/dc:${tag}>`, 'i'))
+      return m ? m[1].replace(/<[^>]*>/g, '').trim() : ''
+    }
+    const metaDc = { title: dc('title'), author: dc('creator'), publisher: dc('publisher'), identifier: dc('identifier'), date: dc('date'), description: dc('description') }
+    for (const [k, v] of Object.entries(metaDc)) if (v) bookMeta[k] = v
+    // ISBN 形如「isbn: 9787…」只保留编号本身
+    if (/^urn:uuid:/i.test(bookMeta.identifier)) bookMeta.identifier = ''
+    else bookMeta.identifier = bookMeta.identifier.replace(/^isbn:\s*/i, '').trim()
     const itemRe = /<item\b([^>]*)>/gi
     let im
     while ((im = itemRe.exec(opf))) {
@@ -942,7 +990,8 @@ async function parseEpub(file) {
     htmlParts,
     originalTexts,
     chapters: parts.length,
-    suggestedTitle: file.name.replace(/\.epub$/i, ''),
+    suggestedTitle: bookMeta.title || file.name.replace(/\.epub$/i, ''),
+    meta: bookMeta,
   }
 }
 
@@ -1083,9 +1132,11 @@ export async function buildEpubExport(title, content, images = {}, meta = {}, ex
   // 封面图：若 meta.cover 指定且图片存在，确保被打包（即使正文未引用）
   if (meta.cover && images[meta.cover] && !used.has(meta.cover)) addImage(meta.cover)
 
-  oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, uid))
+  const identifier = bookIdentifier(meta.identifier, uid)
+  oebps.file('title_page.xhtml', buildTitlePage(title, meta))
+  oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, identifier))
   oebps.file('nav.xhtml', makeNav(title, navTree))
-  oebps.file('toc.ncx', makeNcx(title, navTree, uid))
+  oebps.file('toc.ncx', makeNcx(title, navTree, identifier))
   const blob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/epub+zip',

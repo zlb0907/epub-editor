@@ -113,7 +113,9 @@ async function main() {
   const chFiles = Object.keys(z.files).filter((n) => /^OEBPS\/chapter\d+\.xhtml$/.test(n))
   check('导出 EPUB 含 3 个章节文件', chFiles.length === 3, chFiles.join('|'))
   check('identifier 是标准 UUID', /urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/i.test(opf), opf.slice(0, 500))
-  check('含标准 dc:date', /<dc:date>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z<\/dc:date>/.test(opf), '')
+  check('含标准 dc:date', /<dc:date[^>]*>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z<\/dc:date>/.test(opf), '')
+  check('含扉页条目', /id="titlepage"/.test(opf) && !!z.file('OEBPS/title_page.xhtml'), '')
+  check('含无障碍元数据', /schema:accessibilityFeature/.test(opf) && /schema:accessMode/.test(opf), '')
 
   // 点「另存」→ 原格式 TXT
   await evalJs('document.querySelector("#btn-save-as").click()')

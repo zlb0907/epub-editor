@@ -186,6 +186,9 @@ const els = {
   readingStats: $('#reading-stats'),
   metaTitle: $('#meta-title'),
   metaAuthor: $('#meta-author'),
+  metaPublisher: $('#meta-publisher'),
+  metaIdentifier: $('#meta-identifier'),
+  metaDate: $('#meta-date'),
   metaDescription: $('#meta-description'),
   metaCover: $('#meta-cover'),
   btnMetaSave: $('#btn-meta-save'),
@@ -732,6 +735,7 @@ async function commitImport(parsed) {
     encoding: parsed.encoding || 'auto',
     raw: parsed.raw || null,
     images: parsed.images || null,
+    meta: parsed.meta || null,
     cssFiles: parsed.cssFiles || null,
     htmlParts: parsed.htmlParts || null,
     originalTexts: parsed.originalTexts || null,
@@ -1986,6 +1990,9 @@ function renderMetaForm() {
   const m = state.currentMeta || {}
   els.metaTitle.value = m.titleOverride || els.title.value || ''
   els.metaAuthor.value = m.author || ''
+  if (els.metaPublisher) els.metaPublisher.value = m.publisher || ''
+  if (els.metaIdentifier) els.metaIdentifier.value = m.identifier || ''
+  if (els.metaDate) els.metaDate.value = m.date || ''
   els.metaDescription.value = m.description || ''
   const imgs = state.currentImages || {}
   els.metaCover.innerHTML = '<option value="">不设置封面</option>' +
@@ -1997,6 +2004,9 @@ function saveMeta() {
     ...(state.currentMeta || {}),
     titleOverride: els.metaTitle.value.trim(),
     author: els.metaAuthor.value.trim(),
+    publisher: (els.metaPublisher && els.metaPublisher.value.trim()) || '',
+    identifier: (els.metaIdentifier && els.metaIdentifier.value.trim()) || '',
+    date: (els.metaDate && els.metaDate.value.trim()) || '',
     description: els.metaDescription.value.trim(),
     cover: els.metaCover.value,
   }

@@ -137,10 +137,13 @@
         <div id="reading-stats" class="reading-stats"></div>
       </div>
       <div id="book-meta-pane" hidden>
-        <div class="encoding-hint">填写书名、作者、简介与封面，导出 EPUB 时会写入书籍信息。</div>
+        <div class="encoding-hint">填写后点保存，导出 EPUB 时会写入标准书籍信息（作者/出版社/ISBN/日期等）。留空的字段不会写进文件。</div>
         <div class="meta-form">
           <label>书名<input id="meta-title" type="text" placeholder="书名" /></label>
           <label>作者<input id="meta-author" type="text" placeholder="作者" /></label>
+          <label>出版社<input id="meta-publisher" type="text" placeholder="出版社" /></label>
+          <label>ISBN / 编号<input id="meta-identifier" type="text" placeholder="如 9787559687821，留空自动生成 UUID" /></label>
+          <label>出版日期<input id="meta-date" type="text" placeholder="如 2025-11 或 2026-11-25，留空取当前时间" /></label>
           <label>简介<textarea id="meta-description" rows="3" placeholder="内容简介"></textarea></label>
           <label>封面
             <div class="cover-row">
