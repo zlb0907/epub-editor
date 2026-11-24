@@ -470,7 +470,31 @@ function baseName(path) {
   return n
 }
 
-function makeOpf(title, chapters, imageNames = [], meta = {}, uid = Date.now()) {
+// 标准 UUID v4（RFC 4122）。crypto.randomUUID 在非安全上下文不可用，故带兜底。
+function makeUuid() {
+  try {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+      return globalThis.crypto.randomUUID()
+    }
+  } catch { /* 非安全上下文会抛错，走兜底 */ }
+  const bytes = new Uint8Array(16)
+  if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40  // version 4
+  bytes[8] = (bytes[8] & 0x3f) | 0x80  // variant: RFC 4122
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+// EPUB 日期用 W3CDTF / ISO 8601 UTC（秒精度），如 2026-11-25T00:14:39Z
+function w3cdtf(date = new Date()) {
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+function makeOpf(title, chapters, imageNames = [], meta = {}, uid = makeUuid()) {
   const hasCover = !!meta.cover && imageNames.includes(meta.cover)
   const manifest = [
     '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
@@ -483,12 +507,14 @@ function makeOpf(title, chapters, imageNames = [], meta = {}, uid = Date.now()) 
   const creator = meta.author ? `    <dc:creator>${escapeXml(meta.author)}</dc:creator>\n` : ''
   const desc = meta.description ? `    <dc:description>${escapeXml(meta.description)}</dc:description>\n` : ''
   const coverMeta = hasCover ? '    <meta name="cover" content="img' + imageNames.indexOf(meta.cover) + '"/>\n' : ''
+  const date = w3cdtf()
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="BookId">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
     <dc:title>${escapeXml(title)}</dc:title>
 ${creator}${desc}    <dc:language>zh-CN</dc:language>
     <dc:identifier id="BookId">urn:uuid:${uid}</dc:identifier>
+    <dc:date>${date}</dc:date>
 ${coverMeta}  </metadata>
   <manifest>
 ${manifest}
@@ -499,7 +525,7 @@ ${spine}
 </package>`
 }
 
-function makeNcx(title, navTree, uid = Date.now()) {
+function makeNcx(title, navTree, uid = makeUuid()) {
   let order = 0
   const renderNodes = (nodes, indent = '    ') =>
     nodes
@@ -554,9 +580,10 @@ ${render(navTree)}
 </html>`
 }
 
-function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid = Date.now()) {
+function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid = makeUuid()) {
   const hasCover = !!meta.cover && imageNames.includes(meta.cover)
-  const modified = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')
+  const date = w3cdtf()
+  const modified = date
   const manifest = [
     '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
@@ -575,6 +602,7 @@ function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid
     <dc:title>${escapeXml(title)}</dc:title>
 ${creator}${desc}    <dc:language>zh-CN</dc:language>
     <dc:identifier id="BookId">urn:uuid:${uid}</dc:identifier>
+    <dc:date>${date}</dc:date>
     <meta property="dcterms:modified">${modified}</meta>
 ${coverMeta}  </metadata>
   <manifest>
@@ -919,7 +947,7 @@ export async function buildEpubExport(title, content, images = {}, meta = {}, ex
   const cssFiles = extra.cssFiles || {}
   const htmlParts = extra.htmlParts || []
   const originalTexts = extra.originalTexts || []
-  const uid = Date.now()
+  const uid = makeUuid()
   const zip = new JSZip()
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
   zip.folder('META-INF').file('container.xml', MIMETYPE)
