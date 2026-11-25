@@ -57,6 +57,10 @@ public class MainActivity extends BridgeActivity {
     private static final long UPDATE_INTERVAL_MS = 6L * 60L * 60L * 1000L;
     // 复用 Capacitor 自带 androidx FileProvider；apk_update → files/apk/（见 file_paths.xml）
     private static final String APK_URI = "content://com.epub.editor.fileprovider/apk_update/update.apk";
+    /* Cloudflare R2 对 Java/xxx 默认 UA 限速（实测 300KB/s vs 浏览器 1.5MB/s）。
+       所有外网请求统一伪装成浏览器 UA，避免更新包下载慢到超时。 */
+    private static final String UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 
     private volatile boolean updating = false;
     private boolean pendingInstall = false;
@@ -498,6 +502,7 @@ public class MainActivity extends BridgeActivity {
         c.setReadTimeout(timeout);
         c.setRequestMethod("GET");
         c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", UA);
         c.setRequestProperty("Accept", "application/json");
         c.setRequestProperty("Cache-Control", "no-cache");
         try {
@@ -526,13 +531,15 @@ public class MainActivity extends BridgeActivity {
         c.setReadTimeout(30000);
         c.setRequestMethod("GET");
         c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept", "*/*");
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try {
             if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
             InputStream in = c.getInputStream();
             FileOutputStream out = new FileOutputStream(dst);
             try {
-                byte[] buf = new byte[8192];
+                byte[] buf = new byte[65536];
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     out.write(buf, 0, n);
@@ -648,6 +655,7 @@ public class MainActivity extends BridgeActivity {
         c.setConnectTimeout(timeout);
         c.setReadTimeout(timeout);
         c.setRequestMethod("POST");
+        c.setRequestProperty("User-Agent", UA);
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         c.setDoOutput(true);
         try {

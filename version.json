@@ -1,7 +1,7 @@
 {
-  "code": 13,
-  "name": "1.20.0",
-  "notes": "另存 TXT/MD 不再带内部标记；修复老 EPUB 导入崩溃与卷目录丢失；PC 端新增快捷键与拖拽打开；修复书库 XSS 与整库合并恢复失败。",
+  "code": 14,
+  "name": "1.21.0",
+  "notes": "修复更新包下载缓慢：请求改用浏览器 UA，R2 下载速度提升约 5 倍。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://666032.xyz/epub/EpubEditor.apk",
   "fallback_url": "https://soshu.pythonanywhere.com/epub/EpubEditor.apk",
