@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.apk
 .DS_Store
+_e2e_*.epub
+preview-*.png
