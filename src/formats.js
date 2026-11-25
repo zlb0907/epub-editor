@@ -748,10 +748,11 @@ function makeNcx(title, navTree, identifier = bookIdentifier('', makeUuid())) {
     nodes
       .map((node) => {
         const npId = `np${++order}`
+        const playOrder = order
         const children = node.children && node.children.length
           ? '\n' + renderNodes(node.children, indent + '  ')
           : ''
-        return `${indent}<navPoint id="${npId}" playOrder="${order}">
+        return `${indent}<navPoint id="${npId}" playOrder="${playOrder}">
 ${indent}  <navLabel><text>${escapeXml(node.title)}</text></navLabel>
 ${indent}  <content src="${node.href || ''}"/>${children}
 ${indent}</navPoint>`
@@ -997,6 +998,16 @@ function parseNavXhtml(html) {
   return out
 }
 
+/* 封面 / 扉页 / 导航页是阅读器功能页，不是正文章节。
+ * spine 里通常包含它们，若不跳过，回读自己导出的 EPUB 会多出一个「书名」章节，
+ * 并在 splitStructure 里变成一个额外隐含卷，导致卷结构错乱。
+ */
+function isFrontMatterPage(path, html) {
+  if (/^(?:cover|title_page|titlepage|frontmatter|nav|toc)\.x?html$/i.test(baseName(path || ''))) return true
+  return /<body\b[^>]*\bepub:type=["'](?:cover|titlepage|frontmatter|copyright-page|toc)["']/i.test(html)
+    || /<body\b[^>]*\bclass=["'][^"']*\b(?:titlepage|coverpage|front-matter)\b/i.test(html)
+}
+
 // 从 EPUB 里按阅读顺序提取章节与图片
 async function parseEpub(file) {
   const zip = await JSZip.loadAsync(file)
@@ -1029,9 +1040,12 @@ async function parseEpub(file) {
     }
     const metaDc = { title: dc('title'), author: dc('creator'), publisher: dc('publisher'), identifier: dc('identifier'), date: dc('date'), description: dc('description') }
     for (const [k, v] of Object.entries(metaDc)) if (v) bookMeta[k] = v
-    // ISBN 形如「isbn: 9787…」只保留编号本身
-    if (/^urn:uuid:/i.test(bookMeta.identifier)) bookMeta.identifier = ''
-    else bookMeta.identifier = bookMeta.identifier.replace(/^isbn:\s*/i, '').trim()
+    // ISBN 形如「isbn: 9787…」只保留编号本身；老书可能完全没有 dc:identifier
+    if (bookMeta.identifier) {
+      bookMeta.identifier = /^urn:uuid:/i.test(bookMeta.identifier)
+        ? ''
+        : bookMeta.identifier.replace(/^isbn:\s*/i, '').trim()
+    }
     const itemRe = /<item\b([^>]*)>/gi
     let im
     while ((im = itemRe.exec(opf))) {
@@ -1115,6 +1129,7 @@ async function parseEpub(file) {
     const f = files[entry.path]
     if (!f || f.dir) continue
     const html = decodeEpubHtml(await f.async('uint8array'))
+    if (isFrontMatterPage(entry.path, html)) continue
     const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)
     const originalHtml = bodyMatch ? bodyMatch[1].trim() : ''
     const fileDir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : ''
@@ -1239,11 +1254,38 @@ export async function parseFile(file, encoding = 'auto') {
   }
 }
 
+/* 另存为 TXT/MD 时把编辑器内部标记还原成纯文本标题。
+ * 无标记的普通文档原样输出，不做任何重排，保证另存保真。
+ */
+function plainTextFromMarks(content, isMd) {
+  const out = []
+  for (const line of String(content).split(/\r?\n/)) {
+    const vol = line.match(/^\s*⟦VOL:([^⟧]*)⟧\s*$/)
+    const ch = line.match(/^\s*⟦CH:([^⟧]*)⟧\s*$/)
+    if (vol) {
+      if (out.length && out[out.length - 1] !== '') out.push('')
+      out.push(isMd ? `## ${vol[1].trim()}` : vol[1].trim(), '')
+      continue
+    }
+    if (ch) {
+      if (out.length && out[out.length - 1] !== '') out.push('')
+      out.push(isMd ? `# ${ch[1].trim()}` : ch[1].trim(), '')
+      continue
+    }
+    // 图片标记纯文本无法承载，去掉；行内残留的卷/章标记还原为标题文字
+    out.push(line.replace(IMG_TOKEN_RE, '').replace(VOL_TOKEN_RE, '$1').replace(CH_TOKEN_RE, '$1'))
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\s+$/, '') + '\n'
+}
+
 export function buildTextExport(title, content, format) {
-  const ext = format === 'md' ? 'md' : 'txt'
-  const mime = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8'
+  const isMd = format === 'md'
+  const ext = isMd ? 'md' : 'txt'
+  const mime = isMd ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8'
+  const src = String(content ?? '')
+  const text = /⟦(?:CH|VOL|IMG):/.test(src) ? plainTextFromMarks(src, isMd) : src
   return {
-    blob: new Blob(['\ufeff' + content], { type: mime }),
+    blob: new Blob(['\ufeff' + text], { type: mime }),
     filename: `${safeName(title)}.${ext}`,
   }
 }

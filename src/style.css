@@ -1072,3 +1072,21 @@ body.fullscreen .cm-gutters {
 .preview-frame { flex: 1; min-height: 0; margin: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
 .preview-actions { display: flex; gap: 10px; padding: 10px 12px 4px; }
 .preview-actions .library-btn { flex: 1; }
+
+/* PC 拖拽导入提示层：不拦截事件，避免影响 drop */
+body.file-drag::after {
+  content: '松开鼠标，导入到 EPUB 编辑器';
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.52);
+  border: 4px dashed var(--accent);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  pointer-events: none;
+}

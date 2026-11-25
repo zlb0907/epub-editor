@@ -2548,6 +2548,21 @@ function bindEvents() {
       toggleSearch()
       return
     }
+    // PC 常用快捷键：Ctrl/Cmd+S 保存、+Shift+S 另存、E 导出、N 新建、O 打开
+    if (e.ctrlKey || e.metaKey) {
+      const k = String(e.key).toLowerCase()
+      const actions = {
+        s: () => (e.shiftKey ? doSaveAs() : saveCurrent(false)),
+        e: () => doExport(),
+        n: () => newDoc(),
+        o: () => els.fileInput.click(),
+      }
+      if (actions[k]) {
+        e.preventDefault()
+        if (!readOnlyBlock()) actions[k]()
+      }
+      return
+    }
     if (e.key !== 'Escape') return
     // 查找面板打开时，Esc 交给 CodeMirror 关闭它，不联动退出全屏
     const searchPanel = document.querySelector('.cm-search')
@@ -2734,6 +2749,34 @@ function bindEvents() {
     }
     openExternalFile(payload)
   })
+  // PC 拖拽导入：必须全局 preventDefault，否则 Chromium 会用 file:// 导航替换页面（白屏）
+  let dragDepth = 0
+  const resetDrag = () => { dragDepth = 0; document.body.classList.remove('file-drag') }
+  const draggingFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'))
+  document.addEventListener('dragenter', (e) => {
+    e.preventDefault()
+    if (!draggingFiles(e)) return
+    dragDepth++
+    document.body.classList.add('file-drag')
+  })
+  document.addEventListener('dragover', (e) => {
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  })
+  document.addEventListener('dragleave', (e) => {
+    e.preventDefault()
+    if (dragDepth > 0 && --dragDepth === 0) resetDrag()
+  })
+  document.addEventListener('drop', (e) => {
+    e.preventDefault()
+    resetDrag()
+    const files = e.dataTransfer && e.dataTransfer.files
+    if (!files || !files.length || readOnlyBlock()) return
+    handleFiles(files)
+  })
+  window.addEventListener('dragend', resetDrag)
+  window.addEventListener('blur', resetDrag)
+
   window.addEventListener('beforeunload', (e) => {
     if (state.dirty) {
       e.preventDefault()
