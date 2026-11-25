@@ -381,6 +381,68 @@ export function autoDetectChapters(text) {
   return { text: out.filter((l) => l !== null).join(nl), chapters, volumes, changed, removed }
 }
 
+/* ---------- 正文清洗：TXT 网文常见杂质 ----------
+ * 只在导出前作用于副本，不改动书库正文。
+ * 返回 { text, stats }：stats 为各类清理计数。
+ */
+export function cleanText(text) {
+  const src = String(text || '')
+  if (!src) return { text: src, stats: {} }
+  const lines = src.split(/\r?\n/)
+  const stats = { ad: 0, url: 0, blank: 0, indent: 0 }
+  // 广告整行：「最新网址 / 请收藏 / 手机阅读 / 本章未完」等独立成行的推广句
+  const adLine = /^\s*(?:最新网址|请收藏|收藏本站|请记住|记住网址|手机阅读|手机版阅读|更多精彩|全文阅读|请支持正版|本站提供|txt下载|免费下载|最新章节请|未完待续|本章未完|想要书|加群|qq群|微信公众号|扫一扫|侵权必删|如有侵权|请告知|幽默笑话|好看的小说|独家首发|首发|正文[ \t]*)\S{0,60}$/i
+  const urlLine = /^\s*(?:https?:\/\/|www\.|m\.|[a-z0-9-]+\.(?:com|cn|net|org|cc|xyz|top|info|me)\b)/i
+  const out = []
+  let blankRun = 0
+  for (const line of lines) {
+    // 标记行（⟦CH:/VOL:/IMG:）绝不清洗
+    if (/⟦(?:CH|VOL|IMG):/.test(line)) { out.push(line); blankRun = 0; continue }
+    if (adLine.test(line)) { stats.ad++; continue }
+    if (urlLine.test(line)) { stats.url++; continue }
+    // 段首空格：全角/半角缩进统一去掉，但保留标题行前的排版空格语义
+    const trimmedLead = line.replace(/^[\s　]+/, '')
+    if (trimmedLead !== line && trimmedLead) { stats.indent++; out.push(trimmedLead); blankRun = 0; continue }
+    // 多余空行：连续空行压成一个
+    if (!trimmedLead) {
+      blankRun++
+      if (blankRun === 1) out.push('')
+      else stats.blank++
+      continue
+    }
+    blankRun = 0
+    out.push(line)
+  }
+  return { text: out.join('\n').replace(/\n{3,}/g, '\n\n'), stats }
+}
+
+/* ---------- 批量 TXT 合并为一本多卷 ----------
+ * entries: [{ name, content }]，每本成为一卷（卷名 = 去扩展名文件名），
+ * 卷内正文若已有章节标记则保留，否则整本作为一卷一章，避免正文被 splitStructure 丢弃。
+ */
+export function mergeTextsToVolumes(entries) {
+  const parts = []
+  let chapters = 0
+  for (const e of entries || []) {
+    const name = String(e.name || '未命名').replace(/\.(txt|md|markdown)$/i, '').trim() || '未命名'
+    const raw = String(e.content || '')
+    if (!raw.trim()) continue
+    parts.push(volumeMark(name))
+    // 已有标记：保留原有章结构并清掉目录造成的空章/重复章
+    const detected = autoDetectChapters(raw)
+    if (detected.chapters > 0) {
+      parts.push(detected.text.trim())
+      chapters += detected.chapters
+    } else {
+      // 无章标记：补一章承载整本正文，否则该卷正文会被导出丢弃
+      parts.push(chapterMark(name))
+      parts.push(raw.trim())
+      chapters++
+    }
+  }
+  return { content: parts.join('\n\n'), chapters, volumes: parts.filter((p) => p.startsWith('⟦VOL:')).length }
+}
+
 // 按出现顺序解析卷与章节标记（供多级大纲与嵌套目录使用）
 export function findStructure(text) {
   const out = []

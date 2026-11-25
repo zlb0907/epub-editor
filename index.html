@@ -64,6 +64,14 @@
         <button id="btn-suggest" class="drawer-head-btn" title="意见反馈">建议</button>
         <button id="btn-close-drawer" class="icon-btn" title="关闭">✕</button>
       </div>
+      <div class="doc-tools">
+        <input id="doc-search" class="doc-search" type="search" placeholder="搜索书名…" aria-label="搜索书名" />
+        <select id="doc-sort" class="doc-sort" aria-label="排序方式" title="排序方式">
+          <option value="updated">最近修改</option>
+          <option value="title">书名</option>
+          <option value="chapters">章节数</option>
+        </select>
+      </div>
       <div id="doc-list" class="doc-list"></div>
     </aside>
     <div id="drawer-mask" class="drawer-mask"></div>
@@ -221,7 +229,7 @@
       </div>
     </aside>
 
-    <input id="file-input" type="file" accept=".txt,.md,.markdown,.epub,text/plain,text/markdown" hidden />
+    <input id="file-input" type="file" accept=".txt,.md,.markdown,.epub,text/plain,text/markdown" multiple hidden />
     <input id="merge-input" type="file" accept=".epub" multiple hidden />
 
     <div id="image-viewer" class="viewer-mask" hidden>

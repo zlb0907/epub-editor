@@ -10,7 +10,7 @@ import {
   parseFile, buildTextExport, buildEpubExport, formatLabel, decodeWithEncoding,
   encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
   mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
-  autoDetectChapters,
+  autoDetectChapters, cleanText, mergeTextsToVolumes,
 } from './formats.js'
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
@@ -81,6 +81,8 @@ const els = {
   drawerMask: $('#drawer-mask'),
   btnCloseDrawer: $('#btn-close-drawer'),
   docList: $('#doc-list'),
+  docSearch: $('#doc-search'),
+  docSort: $('#doc-sort'),
   fileInput: $('#file-input'),
   btnEncoding: $('#btn-encoding'),
   encodingSheet: $('#encoding-sheet'),
@@ -666,10 +668,23 @@ async function newDoc() {
   toast('已新建文档')
 }
 
+function chapterCount(content) {
+  return (String(content || '').match(/⟦CH:/g) || []).length
+}
+
 async function renderDocList() {
-  const docs = await db.listDocs()
+  let docs = await db.listDocs()
+  // 搜索只匹配书名（不搜正文，避免大书库卡顿）；排序按最近修改/书名/章节数
+  const query = (els.docSearch && els.docSearch.value || '').trim().toLowerCase()
+  if (query) docs = docs.filter((d) => (d.title || '').toLowerCase().includes(query))
+  const sort = els.docSort && els.docSort.value || 'updated'
+  if (sort === 'title') docs.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'))
+  else if (sort === 'chapters') docs.sort((a, b) => chapterCount(b.content) - chapterCount(a.content))
+  else docs.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   if (docs.length === 0) {
-    els.docList.innerHTML = '<div class="empty-hint">还没有文档，点「＋」新建</div>'
+    els.docList.innerHTML = query
+      ? '<div class="empty-hint">没有匹配的书名</div>'
+      : '<div class="empty-hint">还没有文档，点「＋」新建</div>'
     return
   }
   els.docList.innerHTML = ''
@@ -757,6 +772,20 @@ async function commitImport(parsed) {
   toast(`已导入 ${formatLabel(parsed.format)}${encName ? ' · ' + encName : ''}${extra}${missingText}`)
 }
 
+async function handleFiles(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean)
+  if (!files.length) return
+  // 多文件：全部为 TXT/MD 时合并成一本多卷；混合 EPUB 时逐个导入，避免结构错乱
+  const allText = files.every((f) => /\.(txt|md|markdown)$/i.test(f.name))
+  if (files.length > 1 && allText) {
+    await importMergedTexts(files)
+    els.fileInput.value = ''
+    return
+  }
+  for (const file of files) await handleFile(file)
+  els.fileInput.value = ''
+}
+
 async function handleFile(file) {
   if (!file) return
   toast('正在读取…')
@@ -775,7 +804,6 @@ async function handleFile(file) {
         }
         openEncodingSheet(true)
         toast(`未导入：${q.reason}，请手动选择编码`)
-        els.fileInput.value = ''
         return
       }
     }
@@ -784,16 +812,59 @@ async function handleFile(file) {
     console.error(err)
     toast('导入失败：文件格式无法识别')
   }
-  els.fileInput.value = ''
+}
+
+// 多本 TXT/MD 合并成一本多卷：每本一卷、卷名为文件名；逐本做乱码拦截
+async function importMergedTexts(files) {
+  toast(`正在合并 ${files.length} 本文本…`)
+  const entries = []
+  const rejected = []
+  try {
+    for (const file of files) {
+      const parsed = await parseFile(file)
+      if (parsed.format !== 'epub' && parsed.raw) {
+        const q = assessTextQuality(parsed.content)
+        if (q.garbled) { rejected.push(file.name); continue }
+      }
+      entries.push({ name: parsed.suggestedTitle || file.name, content: parsed.content })
+    }
+    if (!entries.length) {
+      toast(rejected.length ? `全部 ${rejected.length} 本疑似乱码，请用单文件导入手动选编码` : '没有可导入的正文')
+      return
+    }
+    const merged = mergeTextsToVolumes(entries)
+    await saveCurrent(true)
+    const title = `合集（${entries.length} 册）`
+    const doc = await db.createDoc({
+      title,
+      content: merged.content,
+      format: 'txt',
+      encoding: 'auto',
+      raw: null,
+      meta: { titleOverride: title },
+    })
+    await openDoc(doc.id)
+    renderDocList()
+    updateTocButton()
+    updateStats()
+    const skip = rejected.length ? ` · ${rejected.length} 本乱码已跳过` : ''
+    toast(`已合并 ${entries.length} 本为一本 ${merged.volumes} 卷 ${merged.chapters} 章${skip}`)
+  } catch (err) {
+    console.error(err)
+    toast('合并失败：' + (err.message || '文件读取错误'))
+  }
 }
 
 // 导出统一出口：任何格式的文档，点「导出」都生成 EPUB
 async function doExport() {
   if (readOnlyBlock()) return
   const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
-  const content = getContent()
+  // 清洗只作用于导出副本，不改动书库正文；统计供用户核对
+  const cleaned = cleanText(getContent())
+  const content = cleaned.text
+  const cleanedCount = Object.values(cleaned.stats || {}).reduce((a, b) => a + (b || 0), 0)
   await saveCurrent(true)
-  toast('正在生成 EPUB…')
+  toast(cleanedCount ? `正在生成 EPUB…（已清理 ${cleanedCount} 处广告/空行/缩进）` : '正在生成 EPUB…')
   let built
   try {
     built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {}, {
@@ -2349,9 +2420,11 @@ function bindEvents() {
   els.btnTheme.addEventListener('click', toggleTheme)
   els.btnDocs.addEventListener('click', openDrawer)
   els.btnCloseDrawer.addEventListener('click', closeDrawer)
+  if (els.docSearch) els.docSearch.addEventListener('input', renderDocList)
+  if (els.docSort) els.docSort.addEventListener('change', renderDocList)
   els.drawerMask.addEventListener('click', closeDrawer)
   els.btnOpen.addEventListener('click', () => els.fileInput.click())
-  els.fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]))
+  els.fileInput.addEventListener('change', (e) => handleFiles(e.target.files))
   els.btnEncoding.addEventListener('click', openEncodingSheet)
   els.btnCloseEncoding.addEventListener('click', closeEncodingSheet)
   els.encodingMask.addEventListener('click', closeEncodingSheet)
