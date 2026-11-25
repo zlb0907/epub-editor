@@ -54,6 +54,7 @@ public class MainActivity extends BridgeActivity {
     private static final String SUGGEST_URL = "https://soshu.pythonanywhere.com/api/suggest";
     private static final String PREF_NAME = "epub_editor";
     private static final long PING_INTERVAL_MS = 12L * 60L * 60L * 1000L;
+    private static final long UPDATE_INTERVAL_MS = 6L * 60L * 60L * 1000L;
     // 复用 Capacitor 自带 androidx FileProvider；apk_update → files/apk/（见 file_paths.xml）
     private static final String APK_URI = "content://com.epub.editor.fileprovider/apk_update/update.apk";
 
@@ -83,7 +84,7 @@ public class MainActivity extends BridgeActivity {
         }
         handleIncoming(getIntent(), true);
         if (integrityBad) showIntegrityGate();
-        startupUpdateCheck(); // 冷启动强制更新门：联网失败不阻塞
+        checkUpdate(); // 冷启动检查：6 小时节流，联网失败不阻塞
         pingUsage(); // 匿名使用统计：后台线程、静默失败，不阻塞启动
     }
 
@@ -98,6 +99,8 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         pingUsage(); // 回到前台也报一次，12 小时节流
+        restoreForceGate(); // 已被持久化的强制更新门：节流期间重启也拦得住
+        checkUpdate(); // 回到前台也查一次，6 小时节流；用户长期挂后台也能收到 force 更新
         // 从「安装未知应用」设置页返回后，已授权就自动续装
         if (pendingInstall) {
             pendingInstall = false;
@@ -293,7 +296,15 @@ public class MainActivity extends BridgeActivity {
     /* 强制更新                                                            */
     /* ------------------------------------------------------------------ */
 
-    private void startupUpdateCheck() {
+    /** 冷启动 + 回到前台都检查，6 小时节流；联网失败静默放行。 */
+    private void checkUpdate() {
+        if (forceUpdate) return;
+        SharedPreferences p = prefs();
+        // 已有持久化的待更新门：不必联网，交给 restoreForceGate 弹门
+        if (p.getInt("pending_force_code", 0) > currentVersionCode()) return;
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("last_update_check", 0L) < UPDATE_INTERVAL_MS) return;
+        p.edit().putLong("last_update_check", now).apply();
         new Thread(() -> {
             try {
                 JSONObject j = new JSONObject(httpGet(UPDATE_URL, 8000));
@@ -306,16 +317,43 @@ public class MainActivity extends BridgeActivity {
                 if (!url.startsWith("https://") || sha.length() < 64) return;
                 final String name = j.optString("name", "");
                 final String notes = j.optString("notes", "");
-                final String fuUrlFinal = url, fuShaFinal = sha;
+                final String urlFinal = url, shaFinal = sha;
+                // 持久化门状态：节流窗口内重启 App 也绕不过 force 更新
+                p.edit().putInt("pending_force_code", remote)
+                        .putString("pending_force_name", name)
+                        .putString("pending_force_notes", notes)
+                        .putString("pending_force_url", urlFinal)
+                        .putString("pending_force_sha", shaFinal).apply();
                 runOnUiThread(() -> {
-                    fuName = name; fuNotes = notes; fuUrl = fuUrlFinal; fuSha = fuShaFinal;
+                    fuName = name; fuNotes = notes; fuUrl = urlFinal; fuSha = shaFinal;
                     forceUpdate = true;
                     showForceGate();
                 });
             } catch (Exception e) {
-                Log.i("EpubEditor", "startup update check skipped: " + e.getMessage());
+                Log.i("EpubEditor", "update check skipped: " + e.getMessage());
             }
-        }, "epub-startup-update").start();
+        }, "epub-update-check").start();
+    }
+
+    /** 恢复持久化的强制更新门；装上新版后自动清除，门不会残留。 */
+    private void restoreForceGate() {
+        SharedPreferences p = prefs();
+        int pending = p.getInt("pending_force_code", 0);
+        if (pending <= 0) return;
+        if (pending <= currentVersionCode()) {
+            p.edit().remove("pending_force_code").remove("pending_force_name")
+                    .remove("pending_force_notes").remove("pending_force_url")
+                    .remove("pending_force_sha").apply();
+            return;
+        }
+        String url = p.getString("pending_force_url", "");
+        String sha = p.getString("pending_force_sha", "");
+        if (!url.startsWith("https://") || sha == null || sha.length() < 64) return;
+        fuName = p.getString("pending_force_name", "");
+        fuNotes = p.getString("pending_force_notes", "");
+        fuUrl = url; fuSha = sha;
+        forceUpdate = true;
+        showForceGate();
     }
 
     private void showForceGate() {
@@ -332,7 +370,6 @@ public class MainActivity extends BridgeActivity {
 
         String msg = "发现新版本 " + fuName;
         if (fuNotes.length() > 0) msg += "\n\n" + fuNotes;
-        msg += "\n\n覆盖安装不会清空本地书库。";
         AlertDialog.Builder b = new AlertDialog.Builder(this);
         b.setTitle("EPUB 编辑器需要更新");
         b.setMessage(msg);
