@@ -916,7 +916,21 @@ async function performExport() {
     return
   }
   pendingExport = null
+  await persistBookIdentifier(built.identifier)
   await outputFile(built, '导出')
+}
+
+// 首次导出生成的 identifier 写回书库并持久化：同一本书以后重复导出复用同一个 ID，
+// 阅读器不会把改稿后的新文件当成另一本书。用户填的 ISBN 同样原样保留。
+async function persistBookIdentifier(identifier) {
+  if (!identifier || !state.currentId) return
+  const meta = { ...(state.currentMeta || {}) }
+  if (meta.identifier === identifier) return
+  meta.identifier = identifier
+  state.currentMeta = meta
+  if (els.metaIdentifier) els.metaIdentifier.value = identifier
+  state.dirty = true
+  await saveCurrent(true)
 }
 
 async function doExport() {
@@ -957,6 +971,7 @@ async function doSaveAs() {
   } else {
     built = buildTextExport(title, content, fmt === 'md' ? 'md' : 'txt')
   }
+  if (built.identifier) await persistBookIdentifier(built.identifier)
   await outputFile(built, '另存为')
 }
 
@@ -965,10 +980,21 @@ async function outputFile(built, action) {
     const result = await exportFile(built.blob, built.filename)
     if (result.cancelled) {
       toast(`已取消${action}「${result.filename}」`)
-    } else if (result.mode === 'share') {
-      toast(`已${action}「${result.filename}」· 选择「保存到文件」即可存到手机`)
+      return
+    }
+    // 导出后自检：结构问题不让用户等到阅读器里才发现
+    let checkBadge = ''
+    if (built.check) {
+      if (built.check.ok) checkBadge = ' · 结构自检通过'
+      else {
+        console.warn('EPUB 结构自检未通过：', built.check.issues)
+        checkBadge = ` · ⚠ 自检发现 ${built.check.issues.length} 项：${built.check.issues[0]}`
+      }
+    }
+    if (result.mode === 'share') {
+      toast(`已${action}「${result.filename}」${checkBadge} · 选「保存到文件」存到手机`)
     } else {
-      toast(`已${action}「${result.filename}」`)
+      toast(`已${action}「${result.filename}」${checkBadge}`)
     }
   } catch (err) {
     console.error(err)

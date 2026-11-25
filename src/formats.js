@@ -672,7 +672,7 @@ function baseName(path) {
 }
 
 // 标准 UUID v4（RFC 4122）。crypto.randomUUID 在非安全上下文不可用，故带兜底。
-function makeUuid() {
+export function makeUuid() {
   try {
     if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
       return globalThis.crypto.randomUUID()
@@ -703,7 +703,7 @@ function bookDate(value) {
 }
 
 // 用户填的 ISBN/编号 → 「isbn: 编号」；已是 urn:/isbn:/https: 等带前缀的直接沿用；留空用标准 UUID
-function bookIdentifier(value, uuid) {
+export function bookIdentifier(value, uuid) {
   const s = String(value || '').trim().replace(/[\r\n<>]/g, '')
   if (!s) return `urn:uuid:${uuid}`
   if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return s
@@ -770,8 +770,23 @@ ${nav}
 </ncx>`
 }
 
+// 封面页：把用户设为封面的图片真正嵌进 spine 首页，Apple Books 等靠它取书架缩略图
+function buildCoverXhtml(meta = {}, cssNames = []) {
+  const links = cssNames.map((n) => `<link rel="stylesheet" type="text/css" href="styles/${escapeXml(n)}"/>`).join('\n')
+  const img = meta.cover ? `<img src="images/${escapeXml(meta.cover)}" alt="封面"/>` : ''
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
+<head><title>封面</title><meta charset="utf-8"/>${links ? '\n' + links : ''}</head>
+<body epub:type="cover">
+<div class="cover-image">${img}</div>
+</body>
+</html>`
+}
+
 // EPUB 3.0：nav.xhtml 作为主目录，同时保留 NCX 供老阅读器使用
-function makeNav(title, navTree) {
+// opts: { coverHref, firstChapterHref } —— 生成 landmarks，帮助阅读器识别封面/正文起点
+function makeNav(title, navTree, opts = {}) {
   const render = (nodes) =>
     nodes
       .map((node) => {
@@ -793,8 +808,18 @@ function makeNav(title, navTree) {
 <nav epub:type="toc" id="toc"><h1>${escapeXml(title)}</h1><ol>
 ${render(navTree)}
 </ol></nav>
+${landmarksHtml(opts)}
 </body>
 </html>`
+}
+
+// EPUB3 landmarks：cover / toc / bodymatter 的标准语义导航
+function landmarksHtml(opts = {}) {
+  const items = []
+  if (opts.coverHref) items.push(`      <li><a epub:type="cover" href="${escapeXml(opts.coverHref)}">封面</a></li>`)
+  items.push('      <li><a epub:type="toc" href="nav.xhtml">目录</a></li>')
+  if (opts.firstChapterHref) items.push(`      <li><a epub:type="bodymatter" href="${escapeXml(opts.firstChapterHref)}">正文开始</a></li>`)
+  return `<nav epub:type="landmarks" id="landmarks" hidden="hidden"><h2>导览</h2><ol>\n${items.join('\n')}\n</ol></nav>`
 }
 
 // 扉页（title page）：官方 EPUB 常见的前置页，展示书名/作者/出版社/日期
@@ -834,6 +859,9 @@ blockquote { margin: 1em 2em; color: #555; text-indent: 0; }
 hr { border: 0; border-top: 1px solid #ddd; margin: 2em 0; }
 body[epub\\:type="titlepage"] h1 { margin-top: 25%; }
 body[epub\\:type="titlepage"] p { text-indent: 0; text-align: center; margin: 0.6em 0; color: #555; }
+body[epub\\:type="cover"] { margin: 0; padding: 0; page-break-after: always; }
+body[epub\\:type="cover"] .cover-image { text-align: center; text-indent: 0; margin: 0; padding: 0; }
+body[epub\\:type="cover"] .cover-image img { max-width: 100%; height: auto; margin: 0 auto; }
 `
 }
 
@@ -844,6 +872,7 @@ function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid
   const manifest = [
     '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
+    ...(hasCover ? ['    <item id="coverpage" href="cover.xhtml" media-type="application/xhtml+xml"/>'] : []),
     '    <item id="titlepage" href="title_page.xhtml" media-type="application/xhtml+xml"/>',
     ...cssNames.map((n, i) => `    <item id="css${i}" href="styles/${escapeXml(n)}" media-type="text/css"/>`),
     ...chapters.map((c) => `    <item id="${c.id}" href="${c.href}" media-type="application/xhtml+xml"/>`),
@@ -851,7 +880,8 @@ function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid
       `    <item id="img${i}" href="images/${escapeXml(n)}" media-type="${guessImageMime(n)}"${hasCover && n === meta.cover ? ' properties="cover-image"' : ''}/>`
     ),
   ].join('\n')
-  const spine = '    <itemref idref="titlepage" linear="yes"/>\n' + chapters.map((c) => `    <itemref idref="${c.id}"/>`).join('\n')
+  const spine = (hasCover ? '    <itemref idref="coverpage" linear="yes"/>\n' : '') +
+    '    <itemref idref="titlepage" linear="yes"/>\n' + chapters.map((c) => `    <itemref idref="${c.id}"/>`).join('\n')
   const creator = meta.author ? `    <dc:creator id="creator">${escapeXml(meta.author)}</dc:creator>\n    <meta refines="#creator" property="role" scheme="marc:relators">aut</meta>\n` : ''
   const publisher = meta.publisher ? `    <dc:publisher>${escapeXml(meta.publisher)}</dc:publisher>\n` : ''
   const desc = meta.description ? `    <dc:description>${escapeXml(meta.description)}</dc:description>\n` : ''
@@ -1250,6 +1280,39 @@ ${sections}
 </body></html>`
 }
 
+// 导出后结构自检：返回 { ok, issues[] }，issues 是给用户看的可读提示
+function validateEpubArtifact(zip, info = {}) {
+  const issues = []
+  const files = zip.files || {}
+  const required = [
+    ['mimetype', 'mimetype 条目'],
+    ['META-INF/container.xml', 'container.xml'],
+    ['OEBPS/content.opf', 'content.opf'],
+    ['OEBPS/nav.xhtml', 'nav.xhtml'],
+    ['OEBPS/toc.ncx', 'toc.ncx'],
+    ['OEBPS/title_page.xhtml', '扉页'],
+  ]
+  for (const [path, label] of required) if (!files[path]) issues.push(`缺少${label}`)
+  const first = Object.keys(files)[0]
+  if (first && first !== 'mimetype') issues.push('mimetype 不是包内第一个文件')
+  if (files['mimetype']) {
+    // 生成前 JSZip 的 STORE 是默认（compression 字段为 undefined）；
+    // 只有显式设了 DEFLATE 才算问题，避免误报
+    const c = files['mimetype']._data && files['mimetype']._data.compression
+    if (c === 'DEFLATE' || c === 8 || c === '8') issues.push('mimetype 未以 STORE 方式存储')
+  }
+  const chapters = info.chapterFiles || []
+  if (!chapters.length) issues.push('没有可导出的章节')
+  for (const ch of chapters) {
+    if (!files['OEBPS/' + ch.href]) issues.push(`章节文件缺失：${ch.href}`)
+  }
+  for (const name of (info.imageRefs || [])) {
+    if (!files['OEBPS/images/' + name]) issues.push(`图片缺失：${name}`)
+  }
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(String(info.identifier || ''))) issues.push('标识符格式不合法')
+  return { ok: issues.length === 0, issues }
+}
+
 export async function buildEpubExport(title, content, images = {}, meta = {}, extra = {}) {
   const volumes = splitStructure(content)
   const flatChapters = volumes.reduce((a, v) => a.concat(v.chapters || []), [])
@@ -1328,18 +1391,29 @@ export async function buildEpubExport(title, content, images = {}, meta = {}, ex
 
   // 封面图：若 meta.cover 指定且图片存在，确保被打包（即使正文未引用）
   if (meta.cover && images[meta.cover] && !used.has(meta.cover)) addImage(meta.cover)
+  const hasCover = !!meta.cover && images[meta.cover] && used.has(meta.cover)
 
   const identifier = bookIdentifier(meta.identifier, uid)
+  if (hasCover) oebps.file('cover.xhtml', buildCoverXhtml(meta, cssNames))
   oebps.file('title_page.xhtml', buildTitlePage(title, meta, cssNames))
   oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, identifier, cssNames))
-  oebps.file('nav.xhtml', makeNav(title, navTree))
+  oebps.file('nav.xhtml', makeNav(title, navTree, {
+    coverHref: hasCover ? 'cover.xhtml' : '',
+    firstChapterHref: chapterFiles.length ? chapterFiles[0].href : '',
+  }))
   oebps.file('toc.ncx', makeNcx(title, navTree, identifier))
+
+  const check = validateEpubArtifact(zip, {
+    chapterFiles,
+    imageRefs: Array.from(content.matchAll(IMG_TOKEN_RE)).map((m) => m[1]),
+    identifier,
+  })
   const blob = await zip.generateAsync({
     type: 'blob',
     mimeType: 'application/epub+zip',
     compression: 'DEFLATE',
   })
-  return { blob, filename: `${safeName(title)}.epub` }
+  return { blob, filename: `${safeName(title)}.epub`, check, identifier }
 }
 
 export function safeName(name) {

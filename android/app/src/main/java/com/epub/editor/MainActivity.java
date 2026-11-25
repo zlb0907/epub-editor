@@ -241,26 +241,89 @@ public class MainActivity extends BridgeActivity {
     /* 文件关联打开                                                        */
     /* ------------------------------------------------------------------ */
 
-    // 从「用其他应用打开」接收文件：复制到缓存，再通知前端按普通导入流程处理
+    // 从「用其他应用打开」或「分享到」接收文件/文本：落到缓存，再通知前端按普通导入流程处理
     private void handleIncoming(Intent intent, boolean delay) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
-        Uri uri = intent.getData();
-        if (uri == null) return;
-        String name = displayName(uri);
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (Intent.ACTION_VIEW.equals(action)) {
+            Uri uri = intent.getData();
+            if (uri == null) return;
+            File f = copyUriToCache(uri, displayName(uri));
+            if (f != null) notifyFileOpened(f, delay);
+            return;
+        }
+        if (Intent.ACTION_SEND.equals(action)) {
+            // 优先文件流（微信/文件管理器分享的 epub/txt）
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) {
+                File f = copyUriToCache(stream, displayName(stream));
+                if (f != null) notifyFileOpened(f, delay);
+                return;
+            }
+            // 纯文本分享（浏览器/笔记 App 选中文字分享）：存成 txt 走同样导入路径
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            if (text == null || text.trim().isEmpty()) return;
+            String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
+            String name = sanitizeName(subject) + ".txt";
+            File dir = new File(getCacheDir(), "incoming");
+            if (!dir.exists() && !dir.mkdirs()) return;
+            File out = uniqueFile(dir, name);
+            try (FileOutputStream os = new FileOutputStream(out)) {
+                os.write(text.getBytes("UTF-8"));
+            } catch (Exception e) {
+                return;
+            }
+            notifyFileOpened(out, delay);
+            return;
+        }
+        if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            java.util.ArrayList<Uri> list = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (list == null) return;
+            for (Uri uri : list) {
+                if (uri == null) continue;
+                File f = copyUriToCache(uri, displayName(uri));
+                if (f != null) notifyFileOpened(f, delay);
+            }
+        }
+    }
+
+    private File copyUriToCache(Uri uri, String name) {
         File dir = new File(getCacheDir(), "incoming");
-        if (!dir.exists() && !dir.mkdirs()) return;
-        File out = new File(dir, name);
+        if (!dir.exists() && !dir.mkdirs()) return null;
+        File out = uniqueFile(dir, name);
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream os = new FileOutputStream(out)) {
-            if (in == null) return;
+            if (in == null) return null;
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
         } catch (Exception e) {
-            return;
+            return null;
         }
-        pendingPath = "incoming/" + out.getName();
-        pendingName = name;
+        return out;
+    }
+
+    private File uniqueFile(File dir, String name) {
+        File f = new File(dir, name);
+        int i = 2;
+        int dot = name.lastIndexOf('.');
+        while (f.exists()) {
+            String stem = dot > 0 ? name.substring(0, dot) : name;
+            String ext = dot > 0 ? name.substring(dot) : "";
+            f = new File(dir, stem + "_" + (i++) + ext);
+        }
+        return f;
+    }
+
+    private String sanitizeName(String s) {
+        if (s == null || s.trim().isEmpty()) return "分享文本";
+        String cleaned = s.trim().replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_").replaceAll("\\s+", " ");
+        return cleaned.substring(0, Math.min(60, cleaned.length()));
+    }
+
+    private void notifyFileOpened(File file, boolean delay) {
+        pendingPath = "incoming/" + file.getName();
+        pendingName = file.getName();
         Runnable notify = () -> {
             try {
                 JSONObject data = new JSONObject();
