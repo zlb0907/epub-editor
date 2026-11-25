@@ -1088,9 +1088,10 @@ async function parseEpub(file) {
   }
   // href → 所属卷名路径（多级目录只取第一层作为卷，与导出的 NCX 嵌套一致）
   const volByHref = new Map()
+  const navHrefs = new Set()
   const collectNav = (nodes, path) => {
     for (const n of nodes) {
-      if (n.href) navTitles[n.href] = n.title
+      if (n.href) { navTitles[n.href] = n.title; navHrefs.add(n.href) }
       if (n.children && n.children.length) {
         const nextPath = path.concat(n.title || '卷')
         for (const c of n.children) if (c.href) volByHref.set(c.href, nextPath)
@@ -1099,6 +1100,8 @@ async function parseEpub(file) {
     }
   }
   collectNav(navTree, [])
+  // 无 NCX 时 nav.xhtml 解析成的是平表，也并入目录 href 集合
+  for (const href of Object.keys(navTitles)) navHrefs.add(href)
 
   // 4. 确定要提取的章节文件列表（spine 优先；否则按文件名排序）
   let entries = []
@@ -1129,7 +1132,8 @@ async function parseEpub(file) {
     const f = files[entry.path]
     if (!f || f.dir) continue
     const html = decodeEpubHtml(await f.async('uint8array'))
-    if (isFrontMatterPage(entry.path, html)) continue
+    // 出现在正式目录里的页面一律算正文，避免文件名恰好叫 cover.xhtml 的章节被误吞
+    if (!navHrefs.has(entry.href) && isFrontMatterPage(entry.path, html)) continue
     const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)
     const originalHtml = bodyMatch ? bodyMatch[1].trim() : ''
     const fileDir = entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/') + 1) : ''

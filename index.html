@@ -299,6 +299,7 @@
         <label class="preview-check"><input id="preview-skip" type="checkbox" /> 以后直接导出</label>
       </div>
       <div class="encoding-hint">按导出样式实时排版。确认无误后再生成 EPUB；「以后直接导出」会记住选择，点导出不再弹预览。</div>
+      <!-- 需要同源才能让「章节跳转」访问 iframe 内 DOM；不开 allow-scripts，脚本一律禁止执行 -->
       <iframe id="preview-frame" class="preview-frame" title="EPUB 预览" sandbox="allow-same-origin"></iframe>
       <div class="preview-actions">
         <button id="btn-preview-back" class="library-btn">返回编辑</button>

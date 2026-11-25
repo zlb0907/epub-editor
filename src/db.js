@@ -228,38 +228,74 @@ export async function exportAll() {
  * mode='merge'：重新分配 id 后追加，不覆盖现有文档
  */
 export async function importAll(data, mode = 'replace') {
-  if (!data || !Array.isArray(data.docs)) throw new Error('备份文件格式不正确')
+  if (!data || typeof data !== 'object' || !Array.isArray(data.docs)) throw new Error('备份文件格式不正确')
+  // 备份可能来自外部，先做结构与规模校验，避免半途抛错导致事务回滚或撑爆存储
+  const docs = data.docs.filter((d) => d && typeof d === 'object' && !Array.isArray(d))
+  const backups = (Array.isArray(data.backups) ? data.backups : []).filter((b) => b && typeof b === 'object')
+  const trash = (Array.isArray(data.trash) ? data.trash : []).filter((t) => t && typeof t === 'object')
+  if (docs.length !== data.docs.length) throw new Error('备份含无效的文档记录')
+  if (docs.length > 5000 || backups.length > 50000 || trash.length > 5000) {
+    throw new Error('备份数据量异常，已拒绝恢复')
+  }
   const db = await getDB()
   const tx = db.transaction([STORE, BACKUP_STORE, TRASH_STORE], 'readwrite')
   const docsStore = tx.objectStore(STORE)
   const backupsStore = tx.objectStore(BACKUP_STORE)
   const trashStore = tx.objectStore(TRASH_STORE)
 
+  // TRASH_STORE 的 keyPath 是 id 且没有 autoIncrement，写入前必须保证有 id，
+  // 否则 put 会抛 DataError 并让整个恢复事务回滚（合并恢复含回收站时必现）。
+  const hasValidId = (v) => (typeof v === 'number' || typeof v === 'string')
+    && Number.isFinite(Number(v)) && Number(v) > 0
+  const existingKeys = new Set((await trashStore.getAllKeys()).map(Number))
+  let trashSeq = existingKeys.size
+    ? Array.from(existingKeys).reduce((m, k) => Math.max(m, k), 0) + 1
+    : 1
+  const trashId = () => {
+    while (existingKeys.has(trashSeq)) trashSeq++
+    const id = trashSeq++
+    existingKeys.add(id)
+    return id
+  }
+
   if (mode === 'replace') {
     await docsStore.clear()
     await backupsStore.clear()
     await trashStore.clear()
-    for (const d of data.docs) await docsStore.put(d)
-    for (const b of (data.backups || [])) await backupsStore.put(b)
-    for (const t of (data.trash || [])) await trashStore.put(t)
+    existingKeys.clear()
+    trashSeq = 1
+    // 覆盖恢复保留原有 id，做到"完全还原"；缺 id 的脏记录交给自增生成
+    for (const d of docs) {
+      if (hasValidId(d.id)) await docsStore.put(d)
+      else { const c = { ...d }; delete c.id; await docsStore.add(c) }
+    }
+    for (const b of backups) {
+      if (hasValidId(b.id)) await backupsStore.put(b)
+      else { const c = { ...b }; delete c.id; await backupsStore.add(c) }
+    }
+    for (const t of trash) {
+      const c = { ...t }
+      if (!hasValidId(c.id)) c.id = trashId()
+      await trashStore.put(c)
+    }
   } else {
     const idMap = {}
-    for (const d of data.docs) {
+    for (const d of docs) {
       const copy = { ...d }
       const oldId = Number(copy.id)
       delete copy.id
       const newId = await docsStore.add(copy)
       if (Number.isFinite(oldId)) idMap[oldId] = newId
     }
-    for (const b of (data.backups || [])) {
+    for (const b of backups) {
       const copy = { ...b }
       delete copy.id
       if (idMap[Number(b.docId)] != null) copy.docId = idMap[Number(b.docId)]
       await backupsStore.add(copy)
     }
-    for (const t of (data.trash || [])) {
+    for (const t of trash) {
       const copy = { ...t }
-      delete copy.id
+      copy.id = trashId()
       await trashStore.put(copy)
     }
   }
@@ -267,13 +303,10 @@ export async function importAll(data, mode = 'replace') {
 
   const s = data.settings || {}
   for (const k of LS_KEYS) {
-    if (s[k] != null) {
-      try { localStorage.setItem(k, s[k]) } catch { /* ignore */ }
-    }
+    const v = s[k]
+    // 只接受字符串且限制长度，防止恶意备份塞进超长值撑爆 localStorage
+    if (typeof v !== 'string' || v.length > 512 * 1024) continue
+    try { localStorage.setItem(k, v) } catch { /* ignore */ }
   }
-  return {
-    docs: data.docs.length,
-    backups: (data.backups || []).length,
-    trash: (data.trash || []).length,
-  }
+  return { docs: docs.length, backups: backups.length, trash: trash.length }
 }

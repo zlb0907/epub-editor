@@ -713,7 +713,7 @@ async function renderDocList() {
     item.innerHTML = `
       <div class="doc-item-main">
         <div class="doc-item-title">${escapeHtml(doc.title || '无标题文档')}</div>
-        <div class="doc-item-meta">${formatLabel(doc.format)} · ${preview} · ${time}</div>
+        <div class="doc-item-meta">${formatLabel(doc.format)} · ${escapeHtml(preview)} · ${time}</div>
       </div>
       <button class="doc-item-del" data-id="${doc.id}" title="删除">🗑</button>
     `
@@ -1348,6 +1348,12 @@ async function doBackupExport() {
 async function doBackupImport(file) {
   if (readOnlyBlock()) return
   if (!file) return
+  // 外部备份可能极大，先挡一道，避免 JSON.parse 卡死页面 / 撑爆 IndexedDB
+  if (file.size > 200 * 1024 * 1024) {
+    toast('备份文件超过 200 MB，已拒绝导入')
+    els.restoreInput.value = ''
+    return
+  }
   let data
   try {
     const text = await file.text()
@@ -1962,15 +1968,17 @@ function renderImageList() {
     const row = document.createElement('div')
     row.className = 'image-item'
     row.dataset.name = name
-    const thumb = dataUrl
-      ? `<img class="image-thumb" data-img-thumb="${escapeHtml(name)}" src="${dataUrl}" alt="${escapeHtml(name)}" />`
+    // dataUrl 可能来自外部备份文件，必须转义属性并限定为图片 dataURL，防止属性注入
+    const safeSrc = typeof dataUrl === 'string' && /^data:image\//i.test(dataUrl) ? escapeHtml(dataUrl) : ''
+    const thumb = safeSrc
+      ? `<img class="image-thumb" data-img-thumb="${escapeHtml(name)}" src="${safeSrc}" alt="${escapeHtml(name)}" />`
       : `<div class="image-thumb image-missing" data-img-thumb="${escapeHtml(name)}">缺</div>`
     row.innerHTML = `
       <span class="outline-drag image-drag" data-name="${escapeHtml(name)}" title="拖动排序">⠿</span>
       ${thumb}
       <div class="image-meta">
         <input class="image-name" data-name="${escapeHtml(name)}" value="${escapeHtml(name)}" aria-label="图片名" />
-        <div class="image-sub">${usedCount ? `正文引用 ${usedCount} 处` : '<span class="image-unused">未被引用</span>'}${dataUrl ? '' : ' · 数据缺失'}</div>
+        <div class="image-sub">${usedCount ? `正文引用 ${usedCount} 处` : '<span class="image-unused">未被引用</span>'}${safeSrc ? '' : ' · 数据缺失'}</div>
       </div>
       <div class="outline-ops">
         <button class="outline-op" data-act="img-replace" data-name="${escapeHtml(name)}" title="从相册替换图片">↻</button>
@@ -2761,7 +2769,8 @@ function bindEvents() {
   })
   document.addEventListener('dragover', (e) => {
     e.preventDefault()
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    // 只在拖文件时指定 copy；拖编辑器内选中的文本时不要覆盖 CodeMirror 的 move
+    if (e.dataTransfer && draggingFiles(e)) e.dataTransfer.dropEffect = 'copy'
   })
   document.addEventListener('dragleave', (e) => {
     e.preventDefault()
