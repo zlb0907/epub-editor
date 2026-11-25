@@ -120,6 +120,7 @@ async function main() {
   await evalJs('document.querySelector("#btn-save").click()'); await sleep(350)
   // 拦截下载
   await evalJs(`(() => {
+    localStorage.setItem('wzgf-skip-preview','1'); // 新版导出有预览层，测试直接导出
     window.__exports = [];
     const origCreate = URL.createObjectURL;
     URL.createObjectURL = function(b) { window.__pendingBlob = b; return origCreate.call(URL, b); };

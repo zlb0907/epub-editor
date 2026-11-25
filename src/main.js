@@ -10,7 +10,7 @@ import {
   parseFile, buildTextExport, buildEpubExport, formatLabel, decodeWithEncoding,
   encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
   mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
-  autoDetectChapters, cleanText, mergeTextsToVolumes,
+  autoDetectChapters, cleanText, mergeTextsToVolumes, renumberChapters, buildPreviewHtml,
 } from './formats.js'
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
@@ -145,6 +145,16 @@ const els = {
   suggestContact: $('#suggest-contact'),
   btnSuggestSubmit: $('#btn-suggest-submit'),
   suggestMsg: $('#suggest-msg'),
+  // 导出预览
+  previewMask: $('[data-role="preview-mask"]'),
+  previewSheet: $('#preview-sheet'),
+  previewTitle: $('#preview-title'),
+  previewFrame: $('#preview-frame'),
+  previewJump: $('#preview-jump'),
+  previewSkip: $('#preview-skip'),
+  btnClosePreview: $('#btn-close-preview'),
+  btnPreviewBack: $('#btn-preview-back'),
+  btnPreviewConfirm: $('#btn-preview-confirm'),
   // 敏感词检测
   btnTools: $('#btn-tools'),
   toolsSheet: $('#tools-sheet'),
@@ -166,6 +176,7 @@ const els = {
   btnOutlineAdd: $('#btn-outline-add'),
   btnOutlineAddVol: $('#btn-outline-add-vol'),
   btnOutlineDetect: $('#btn-outline-detect'),
+  btnOutlineRenumber: $('#btn-outline-renumber'),
   tabOutline: $('#tab-outline'),
   tabImages: $('#tab-images'),
   tabInfo: $('#tab-info'),
@@ -192,6 +203,7 @@ const els = {
   metaIdentifier: $('#meta-identifier'),
   metaDate: $('#meta-date'),
   metaDescription: $('#meta-description'),
+  metaCssPreset: $('#meta-css-preset'),
   metaCover: $('#meta-cover'),
   btnMetaSave: $('#btn-meta-save'),
   tabSnippets: $('#tab-snippets'),
@@ -856,18 +868,44 @@ async function importMergedTexts(files) {
 }
 
 // 导出统一出口：任何格式的文档，点「导出」都生成 EPUB
-async function doExport() {
-  if (readOnlyBlock()) return
-  const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
-  // 清洗只作用于导出副本，不改动书库正文；统计供用户核对
-  const cleaned = cleanText(getContent())
-  const content = cleaned.text
-  const cleanedCount = Object.values(cleaned.stats || {}).reduce((a, b) => a + (b || 0), 0)
-  await saveCurrent(true)
-  toast(cleanedCount ? `正在生成 EPUB…（已清理 ${cleanedCount} 处广告/空行/缩进）` : '正在生成 EPUB…')
+// 导出前预览：先用真实 CSS 渲染，确认后再生成 EPUB
+let pendingExport = null // { title, content, cleanedCount }
+
+function openPreview() {
+  if (!els.previewSheet) { performExport(); return }
+  const data = pendingExport
+  if (!data) return
+  if (document.body.classList.contains('fullscreen')) exitFullscreen()
+  if (els.previewTitle) els.previewTitle.textContent = data.title
+  const html = buildPreviewHtml(data.title, data.content, state.currentImages || {}, state.currentMeta || {}, {})
+  if (els.previewFrame) els.previewFrame.srcdoc = html
+  // 章节跳转下拉
+  if (els.previewJump) {
+    const chapters = findStructure(data.content).filter((n) => n.type === 'ch')
+    els.previewJump.innerHTML = chapters.length
+      ? chapters.map((c, i) => `<option value="${i}">${escapeHtml(c.title || '正文')}</option>`).join('')
+      : '<option value="">（无章节标记）</option>'
+  }
+  els.previewSheet.classList.add('open')
+  els.previewMask.classList.add('show')
+  els.previewSheet.setAttribute('aria-hidden', 'false')
+}
+
+function closePreview() {
+  if (!els.previewSheet) return
+  els.previewSheet.classList.remove('open')
+  els.previewMask.classList.remove('show')
+  els.previewSheet.setAttribute('aria-hidden', 'true')
+}
+
+async function performExport() {
+  const data = pendingExport
+  if (!data) return
+  closePreview()
+  toast(data.cleanedCount ? `正在生成 EPUB…（已清理 ${data.cleanedCount} 处广告/空行/缩进）` : '正在生成 EPUB…')
   let built
   try {
-    built = await buildEpubExport(title, content, state.currentImages || {}, state.currentMeta || {}, {
+    built = await buildEpubExport(data.title, data.content, state.currentImages || {}, state.currentMeta || {}, {
       cssFiles: state.cssFiles || {},
       htmlParts: state.htmlParts || [],
       originalTexts: state.originalTexts || [],
@@ -877,7 +915,22 @@ async function doExport() {
     toast('EPUB 生成失败，请重试')
     return
   }
+  pendingExport = null
   await outputFile(built, '导出')
+}
+
+async function doExport() {
+  if (readOnlyBlock()) return
+  const title = (state.currentMeta && state.currentMeta.titleOverride) || els.title.value.trim() || '无标题文档'
+  // 清洗只作用于导出副本，不改动书库正文；统计供用户核对
+  const cleaned = cleanText(getContent())
+  const cleanedCount = Object.values(cleaned.stats || {}).reduce((a, b) => a + (b || 0), 0)
+  await saveCurrent(true)
+  pendingExport = { title, content: cleaned.text, cleanedCount }
+  try {
+    if (localStorage.getItem('wzgf-skip-preview') === '1') await performExport()
+    else openPreview()
+  } catch { /* localStorage 不可用时走预览 */ openPreview() }
 }
 
 // 另存为：按打开时的格式输出，TXT 只出 TXT、MD 只出 MD、EPUB 只出 EPUB
@@ -1703,6 +1756,28 @@ function detectChapters() {
   toast(`已识别 ${result.chapters} 章${result.volumes ? `、${result.volumes} 卷` : ''}${cleaned}，请在大纲核对`)
 }
 
+// 批量重编号：有卷标记时每卷从 1 重起，无卷时全书连续；原数字风格（中文/阿拉伯）与后缀标题保留
+function renumberOutline() {
+  if (readOnlyBlock()) return
+  const before = getContent()
+  const hasVol = findStructure(before).some((n) => n.type === 'vol')
+  const mode = hasVol ? 'perVolume' : 'global'
+  const result = renumberChapters(before, mode)
+  if (!result.changed) {
+    toast('没有需要重排的「第X章」标题（序章/番外等无编号标题保持不变）')
+    return
+  }
+  state.isLoading = true
+  setContent(result.text)
+  state.isLoading = false
+  state.dirty = true
+  saveCurrent(true)
+  refreshBookPane()
+  updateTocButton()
+  updateStats()
+  toast(`已重排 ${result.changed} 章序号（${hasVol ? '每卷独立' : '全书连续'}）`)
+}
+
 function addChapter() {
   const volumes = splitStructure(getContent())
   const target = volumes[volumes.length - 1] || { title: '', implicit: true, chapters: [] }
@@ -2065,6 +2140,7 @@ function renderMetaForm() {
   if (els.metaIdentifier) els.metaIdentifier.value = m.identifier || ''
   if (els.metaDate) els.metaDate.value = m.date || ''
   els.metaDescription.value = m.description || ''
+  if (els.metaCssPreset) els.metaCssPreset.value = m.cssPreset || 'standard'
   const imgs = state.currentImages || {}
   els.metaCover.innerHTML = '<option value="">不设置封面</option>' +
     Object.keys(imgs).map((n) => `<option value="${escapeHtml(n)}"${m.cover === n ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('')
@@ -2079,6 +2155,7 @@ function saveMeta() {
     identifier: (els.metaIdentifier && els.metaIdentifier.value.trim()) || '',
     date: (els.metaDate && els.metaDate.value.trim()) || '',
     description: els.metaDescription.value.trim(),
+    cssPreset: (els.metaCssPreset && els.metaCssPreset.value) || 'standard',
     cover: els.metaCover.value,
   }
   state.dirty = true
@@ -2525,6 +2602,27 @@ function bindEvents() {
     els.suggestMask.addEventListener('click', closeSuggestSheet)
     els.btnSuggestSubmit.addEventListener('click', submitSuggestion)
   }
+  // 导出预览
+  if (els.previewSheet) {
+    els.btnClosePreview.addEventListener('click', closePreview)
+    els.previewMask.addEventListener('click', closePreview)
+    els.btnPreviewBack.addEventListener('click', closePreview)
+    els.btnPreviewConfirm.addEventListener('click', performExport)
+    if (els.previewJump) {
+      els.previewJump.addEventListener('change', () => {
+        const i = Number(els.previewJump.value)
+        if (!Number.isFinite(i) || !els.previewFrame || !els.previewFrame.contentDocument) return
+        const sections = els.previewFrame.contentDocument.querySelectorAll('.chapter')
+        if (sections[i]) sections[i].scrollIntoView({ behavior: 'smooth' })
+      })
+    }
+    if (els.previewSkip) {
+      try { els.previewSkip.checked = localStorage.getItem('wzgf-skip-preview') === '1' } catch { /* ignore */ }
+      els.previewSkip.addEventListener('change', () => {
+        try { localStorage.setItem('wzgf-skip-preview', els.previewSkip.checked ? '1' : '0') } catch { /* ignore */ }
+      })
+    }
+  }
   // 敏感词检测
   if (els.btnTools) {
     els.btnTools.addEventListener('click', openToolsSheet)
@@ -2560,6 +2658,7 @@ function bindEvents() {
     if (els.btnOutlineAdd) els.btnOutlineAdd.addEventListener('click', addChapter)
     if (els.btnOutlineAddVol) els.btnOutlineAddVol.addEventListener('click', addVolume)
     if (els.btnOutlineDetect) els.btnOutlineDetect.addEventListener('click', detectChapters)
+    if (els.btnOutlineRenumber) els.btnOutlineRenumber.addEventListener('click', renumberOutline)
     if (els.tabOutline) els.tabOutline.addEventListener('click', () => switchBookTab('outline'))
     if (els.tabImages) els.tabImages.addEventListener('click', () => switchBookTab('images'))
     if (els.btnImageAdd) els.btnImageAdd.addEventListener('click', () => pickImage({ type: 'add' }))

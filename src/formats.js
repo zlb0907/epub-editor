@@ -454,6 +454,76 @@ export function findStructure(text) {
   return out
 }
 
+/* ---------- 章节批量重编号 ----------
+ * 把「第X章/回/篇/节」的序号重排为连续，保留原后缀标题与数字风格（中文/阿拉伯）。
+ * mode: 'global' 全书连续 | 'perVolume' 每卷从 1 重起。
+ * 无法解析序号的章（如「序章」「番外」）保持原样且不占号。
+ */
+const CN_DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
+const CN_UNITS = { 十: 10, 百: 100, 千: 1000, 万: 10000 }
+const CN_NAMES = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+
+function cnToNumber(s) {
+  s = String(s || '').trim()
+  if (/^\d+$/.test(s)) return parseInt(s, 10)
+  let total = 0, section = 0, num = 0
+  for (const c of s) {
+    if (CN_DIGITS[c] !== undefined) num = CN_DIGITS[c]
+    else if (CN_UNITS[c]) {
+      const v = CN_UNITS[c]
+      if (c === '万') { total += (section + (num || 1)) * v; section = 0; num = 0 }
+      else { section += (num || 1) * v; num = 0 }
+    }
+  }
+  return total + section + num || 0
+}
+
+function numberToCn(n) {
+  n = Number(n)
+  if (!Number.isFinite(n) || n < 1) return '一'
+  if (n < 10) return CN_NAMES[n]
+  if (n < 100) {
+    const t = Math.floor(n / 10), o = n % 10
+    return (t === 1 ? '' : CN_NAMES[t]) + '十' + (o ? CN_NAMES[o] : '')
+  }
+  if (n < 1000) {
+    const h = Math.floor(n / 100), rest = n % 100
+    let s = CN_NAMES[h] + '百'
+    if (rest === 0) return s
+    if (rest < 10) return s + '零' + CN_NAMES[rest]
+    const t = Math.floor(rest / 10), o = rest % 10
+    return s + (t === 1 ? '' : CN_NAMES[t]) + '十' + (o ? CN_NAMES[o] : '')
+  }
+  return String(n) // ≥1000 用阿拉伯数字，避免中文读法歧义
+}
+
+export function renumberChapters(text, mode = 'global') {
+  const src = String(text || '')
+  const nodes = findStructure(src)
+  const edits = []
+  let counter = 0
+  for (const node of nodes) {
+    if (node.type === 'vol') {
+      if (mode === 'perVolume') counter = 0
+      continue
+    }
+    const m = node.title.match(/^(第\s*)([零〇一二三四五六七八九十百千万两\d]+)(\s*[章节回篇])([\s\S]*)$/)
+    if (!m) continue
+    counter++
+    const arabic = /\d/.test(m[2])
+    const numText = arabic ? String(counter) : numberToCn(counter)
+    const newTitle = `${m[1]}${numText}${m[3]}${m[4]}`
+    if (newTitle !== node.title) edits.push({ from: node.pos, to: node.after, text: chapterMark(newTitle) })
+  }
+  // 从后往前替换，避免下标偏移
+  let out = src
+  for (let i = edits.length - 1; i >= 0; i--) {
+    const e = edits[i]
+    out = out.slice(0, e.from) + e.text + out.slice(e.to)
+  }
+  return { text: out, changed: edits.length, chapters: counter }
+}
+
 // 拆成 [{ title, chapters:[{title,text}] }]；无卷标记时全部归入一个隐含卷
 export function splitStructure(text) {
   const nodes = findStructure(text)
@@ -728,12 +798,13 @@ ${render(navTree)}
 }
 
 // 扉页（title page）：官方 EPUB 常见的前置页，展示书名/作者/出版社/日期
-function buildTitlePage(title, meta = {}) {
+function buildTitlePage(title, meta = {}, cssNames = []) {
   const line = (label, value) => value ? `<p>${escapeHtml(label)}：${escapeHtml(value)}</p>\n` : ''
+  const links = cssNames.map((n) => `<link rel="stylesheet" type="text/css" href="styles/${escapeXml(n)}"/>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh-CN">
-<head><title>${escapeXml(title)}</title><meta charset="utf-8"/></head>
+<head><title>${escapeXml(title)}</title><meta charset="utf-8"/>${links ? '\n' + links : ''}</head>
 <body epub:type="titlepage">
 <h1>${escapeHtml(title)}</h1>
 ${line('作者', meta.author)}${line('出版社', meta.publisher)}${line('出版日期', meta.date)}
@@ -741,7 +812,32 @@ ${line('作者', meta.author)}${line('出版社', meta.publisher)}${line('出版
 </html>`
 }
 
-function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid = makeUuid()) {
+/* ---------- 默认样式表（紧凑/标准/宽松） ---------- */
+export const CSS_PRESETS = {
+  compact: { label: '紧凑', lineHeight: 1.5, indent: '1.8em', paraGap: '0.25em', pageMargin: '1.2cm', fontSize: '1em' },
+  standard: { label: '标准', lineHeight: 1.8, indent: '2em', paraGap: '0.55em', pageMargin: '1.8cm', fontSize: '1em' },
+  loose: { label: '宽松', lineHeight: 2.15, indent: '2em', paraGap: '1em', pageMargin: '2.4cm', fontSize: '1.05em' },
+}
+
+export function defaultCss(preset = 'standard') {
+  const p = CSS_PRESETS[preset] || CSS_PRESETS.standard
+  return `@page { margin: ${p.pageMargin}; }
+body { font-family: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", serif; font-size: ${p.fontSize}; line-height: ${p.lineHeight}; color: #222; margin: 0; }
+h1 { font-size: 1.45em; line-height: 1.4; text-align: center; margin: 2em 0 1.4em; font-weight: 600; }
+h2, h3 { line-height: 1.5; margin: 1.6em 0 0.8em; }
+p { text-indent: ${p.indent}; margin: 0 0 ${p.paraGap}; text-align: justify; }
+p:empty { display: none; }
+img { max-width: 100%; height: auto; display: block; margin: 1em auto; }
+code { font-family: monospace; background: #f4f4f4; padding: 0 0.2em; }
+pre { white-space: pre-wrap; text-indent: 0; background: #f4f4f4; padding: 0.8em; }
+blockquote { margin: 1em 2em; color: #555; text-indent: 0; }
+hr { border: 0; border-top: 1px solid #ddd; margin: 2em 0; }
+body[epub\\:type="titlepage"] h1 { margin-top: 25%; }
+body[epub\\:type="titlepage"] p { text-indent: 0; text-align: center; margin: 0.6em 0; color: #555; }
+`
+}
+
+function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid = makeUuid(), cssNames = []) {
   const hasCover = !!meta.cover && imageNames.includes(meta.cover)
   const date = bookDate(meta.date)
   const modified = w3cdtf()
@@ -749,6 +845,7 @@ function makeOpf3(title, chapters, imageNames = [], meta = {}, navTree = [], uid
     '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
     '    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
     '    <item id="titlepage" href="title_page.xhtml" media-type="application/xhtml+xml"/>',
+    ...cssNames.map((n, i) => `    <item id="css${i}" href="styles/${escapeXml(n)}" media-type="text/css"/>`),
     ...chapters.map((c) => `    <item id="${c.id}" href="${c.href}" media-type="application/xhtml+xml"/>`),
     ...imageNames.map((n, i) =>
       `    <item id="img${i}" href="images/${escapeXml(n)}" media-type="${guessImageMime(n)}"${hasCover && n === meta.cover ? ' properties="cover-image"' : ''}/>`
@@ -1121,6 +1218,38 @@ export function buildTextExport(title, content, format) {
   }
 }
 
+/* ---------- 导出前预览 ----------
+ * 用与 EPUB 相同的 CSS 与章节渲染逻辑，生成可直接在 iframe 预览的独立 HTML。
+ * 图片用 dataURL 内联，章节间插入分页分隔，避免长文档滚动疲劳。
+ */
+export function buildPreviewHtml(title, content, images = {}, meta = {}, extra = {}) {
+  const volumes = splitStructure(content)
+  const flat = volumes.reduce((a, v) => a.concat(v.chapters || []), [])
+  const preset = meta.cssPreset || 'standard'
+  const css = extra.previewCss || defaultCss(preset)
+  const imgRe = /⟦IMG:([^⟧]+)⟧/g
+  const restoreImages = (text) => text.replace(imgRe, (full, name) => {
+    const data = images[name]
+    return data ? `<img src="${escapeXml(data)}" alt="${escapeXml(name)}"/>` : full
+  })
+  const sections = flat.map((ch, i) => {
+    const body = markdownToHtml(restoreImages(ch.text))
+    return `<section class="chapter"><h1>${escapeHtml(ch.title || '正文')}</h1>${body}</section>`
+  }).join('\n')
+  const author = meta.author ? `<p class="byline">${escapeHtml(meta.author)}</p>` : ''
+  const info = [meta.publisher, meta.date].filter(Boolean).map((v) => `<p class="meta">${escapeHtml(v)}</p>`).join('')
+  const style = css + '\n@page{size:auto}\nbody{background:#fff;max-width:42em;margin:0 auto;padding:2em 1.2em}\n' +
+    '.cover{text-align:center;padding:18vh 0 8vh;border-bottom:1px solid #eee;margin-bottom:2em}\n' +
+    '.cover h1{font-size:2em;margin:0 0 0.6em}\n.cover .byline{text-indent:0;font-size:1.15em;color:#555}\n' +
+    '.cover .meta{text-indent:0;color:#888;font-size:0.9em;margin:0.2em 0}\n' +
+    '.chapter{page-break-before:always;break-before:page}\n' +
+    '.chapter + .chapter{margin-top:3em;border-top:1px dashed #ddd;padding-top:2em}\n'
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>${escapeHtml(title)} · 预览</title><style>${style}</style></head><body>
+<div class="cover"><h1>${escapeHtml(title)}</h1>${author}${info}</div>
+${sections}
+</body></html>`
+}
+
 export async function buildEpubExport(title, content, images = {}, meta = {}, extra = {}) {
   const volumes = splitStructure(content)
   const flatChapters = volumes.reduce((a, v) => a.concat(v.chapters || []), [])
@@ -1155,9 +1284,15 @@ export async function buildEpubExport(title, content, images = {}, meta = {}, ex
     return images[name] ? m.replace(/\bsrc=["'][^"']*["']/i, `src="images/${escapeXml(name)}"`) : m
   })
 
-  // 原书 CSS：按文件名写入 styles/，章节 head 里引用
+  // CSS：默认样式表（按档位）先写，原书 CSS 后写（同名时原书优先，保留原版排版）
   const cssNames = []
+  const preset = meta.cssPreset || 'standard'
+  if (CSS_PRESETS[preset]) {
+    oebps.file('styles/default.css', defaultCss(preset))
+    cssNames.push('default.css')
+  }
   for (const [name, css] of Object.entries(cssFiles)) {
+    if (cssNames.includes(name)) continue
     oebps.file(`styles/${name}`, css)
     cssNames.push(name)
   }
@@ -1195,8 +1330,8 @@ export async function buildEpubExport(title, content, images = {}, meta = {}, ex
   if (meta.cover && images[meta.cover] && !used.has(meta.cover)) addImage(meta.cover)
 
   const identifier = bookIdentifier(meta.identifier, uid)
-  oebps.file('title_page.xhtml', buildTitlePage(title, meta))
-  oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, identifier))
+  oebps.file('title_page.xhtml', buildTitlePage(title, meta, cssNames))
+  oebps.file('content.opf', makeOpf3(title, chapterFiles, usedList, meta, navTree, identifier, cssNames))
   oebps.file('nav.xhtml', makeNav(title, navTree))
   oebps.file('toc.ncx', makeNcx(title, navTree, identifier))
   const blob = await zip.generateAsync({

@@ -127,6 +127,7 @@
       <div id="book-outline-pane">
         <div class="outline-toolbar">
           <button id="btn-outline-detect" class="drawer-head-btn" title="从正文识别独占一行的「第X章 / 第X卷」标题，生成目录标记">识别章节</button>
+          <button id="btn-outline-renumber" class="drawer-head-btn" title="把「第X章」序号重排为连续，保留标题后缀">重编号</button>
           <button id="btn-outline-add-vol" class="drawer-head-btn" title="在末尾新增卷">＋卷</button>
           <button id="btn-outline-add" class="drawer-head-btn" title="在末尾新增章节">＋章节</button>
         </div>
@@ -153,6 +154,13 @@
           <label>ISBN / 编号<input id="meta-identifier" type="text" placeholder="如 9787559687821，留空自动生成 UUID" /></label>
           <label>出版日期<input id="meta-date" type="text" placeholder="如 2025-11 或 2026-11-25，留空取当前时间" /></label>
           <label>简介<textarea id="meta-description" rows="3" placeholder="内容简介"></textarea></label>
+          <label>正文排版
+            <select id="meta-css-preset">
+              <option value="compact">紧凑（行距小、段首缩进 1.8 字）</option>
+              <option value="standard" selected>标准（行距 1.8、段首缩进 2 字）</option>
+              <option value="loose">宽松（行距 2.15、页边距大）</option>
+            </select>
+          </label>
           <label>封面
             <div class="cover-row">
               <select id="meta-cover"><option value="">不设置封面</option></select>
@@ -278,6 +286,24 @@
       <input id="suggest-contact" class="suggest-contact" maxlength="120" placeholder="联系方式（选填）" />
       <div class="suggest-actions"><button id="btn-suggest-submit" class="library-btn primary">提交建议</button></div>
       <div id="suggest-msg" class="suggest-msg"></div>
+    </aside>
+
+    <div id="preview-mask" class="drawer-mask" data-role="preview-mask"></div>
+    <aside id="preview-sheet" class="encoding-sheet preview-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>导出预览 · <span id="preview-title">EPUB</span></span>
+        <button id="btn-close-preview" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="preview-toolbar">
+        <select id="preview-jump" title="跳转到章节"></select>
+        <label class="preview-check"><input id="preview-skip" type="checkbox" /> 以后直接导出</label>
+      </div>
+      <div class="encoding-hint">按导出样式实时排版。确认无误后再生成 EPUB；「以后直接导出」会记住选择，点导出不再弹预览。</div>
+      <iframe id="preview-frame" class="preview-frame" title="EPUB 预览" sandbox="allow-same-origin"></iframe>
+      <div class="preview-actions">
+        <button id="btn-preview-back" class="library-btn">返回编辑</button>
+        <button id="btn-preview-confirm" class="library-btn primary">确认导出 EPUB</button>
+      </div>
     </aside>
   </div>
   <script type="module" src="/src/main.js"></script>
