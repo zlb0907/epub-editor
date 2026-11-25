@@ -61,7 +61,7 @@ function publish() {
   console.log(`已生成 publish/update.json 与 publish/EpubEditor.apk (${buf.length} 字节)`)
   console.log(`sha256: ${sha}`)
   console.log(`code ${manifest.code} / ${manifest.name} / force=${manifest.force}`)
-  console.log('把 publish/ 里两个文件上传到 PythonAnywhere 的 ~/epub_update/ 即可。')
+  console.log('发版：把 publish/ 里两个文件上传到 R2 的 epub/ 目录（PythonAnywhere 跳板已就位，不用再动）。')
 }
 
 if (mode === 'sync') syncGradle()
