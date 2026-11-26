@@ -145,6 +145,11 @@ const els = {
   suggestContact: $('#suggest-contact'),
   btnSuggestSubmit: $('#btn-suggest-submit'),
   suggestMsg: $('#suggest-msg'),
+  // 使用帮助
+  btnHelpDrawer: $('#btn-help-drawer'),
+  helpSheet: $('#help-sheet'),
+  helpMask: $('[data-role="help-mask"]'),
+  btnCloseHelp: $('#btn-close-help'),
   // 导出预览
   previewMask: $('[data-role="preview-mask"]'),
   previewSheet: $('#preview-sheet'),
@@ -2585,6 +2590,7 @@ function bindEvents() {
     const searchPanel = document.querySelector('.cm-search')
     if (searchPanel) return
     // 依次关闭打开的底部面板
+    if (els.helpSheet.classList.contains('open')) { closeHelpSheet(); return }
     if (els.goalSheet.classList.contains('open')) { closeGoalSheet(); return }
     if (els.tocSheet.classList.contains('open')) { closeTocSheet(); return }
     if (els.trashSheet.classList.contains('open')) { closeTrashSheet(); return }
@@ -2598,12 +2604,41 @@ function bindEvents() {
   })
   // Android 物理返回键：优先关闭面板，其次退出全屏
   window.addEventListener('popstate', () => {
+    if (els.helpSheet.classList.contains('open')) { closeHelpSheet(); return }
     if (els.goalSheet.classList.contains('open')) { closeGoalSheet(); return }
     if (els.tocSheet.classList.contains('open')) { closeTocSheet(); return }
     if (els.trashSheet.classList.contains('open')) { closeTrashSheet(); return }
     if (els.backupSheet.classList.contains('open')) { closeBackupSheet(); return }
     if (document.body.classList.contains('fullscreen')) exitFullscreen()
   })
+  // 使用帮助：纯离线静态内容；小红点只提示一次，入口常驻书库
+  const HELP_SEEN_KEY = 'wzgf-help-seen'
+  function markHelpSeen() {
+    try { localStorage.setItem(HELP_SEEN_KEY, '1') } catch { /* ignore */ }
+    els.btnDocs.classList.remove('unread')
+    els.btnHelpDrawer.classList.remove('unread')
+  }
+  function openHelpSheet() {
+    if (!els.helpSheet) return
+    els.helpSheet.classList.add('open')
+    els.helpMask.classList.add('show')
+    markHelpSeen()
+  }
+  function closeHelpSheet() {
+    if (!els.helpSheet) return
+    els.helpSheet.classList.remove('open')
+    els.helpMask.classList.remove('show')
+  }
+  try {
+    if (localStorage.getItem(HELP_SEEN_KEY) !== '1') {
+      els.btnDocs.classList.add('unread')
+      els.btnHelpDrawer.classList.add('unread')
+    }
+  } catch { /* ignore */ }
+  els.btnHelpDrawer.addEventListener('click', openHelpSheet)
+  els.btnCloseHelp.addEventListener('click', closeHelpSheet)
+  els.helpMask.addEventListener('click', closeHelpSheet)
+
   // 意见反馈（走原生桥接，跨域由 Java 层处理）
   function openSuggestSheet() {
     if (!els.suggestSheet) return

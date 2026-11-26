@@ -72,6 +72,11 @@
           <option value="chapters">章节数</option>
         </select>
       </div>
+      <button id="btn-help-drawer" class="help-entry" type="button" title="查看使用帮助">
+        <span class="help-entry-icon">?</span>
+        <span class="help-entry-text">使用帮助 · 从导入到导出，一步步说明</span>
+        <span class="help-entry-arrow">›</span>
+      </button>
       <div id="doc-list" class="doc-list"></div>
     </aside>
     <div id="drawer-mask" class="drawer-mask"></div>
@@ -304,6 +309,98 @@
       <div class="preview-actions">
         <button id="btn-preview-back" class="library-btn">返回编辑</button>
         <button id="btn-preview-confirm" class="library-btn primary">确认导出 EPUB</button>
+      </div>
+    </aside>
+
+    <div id="help-mask" class="drawer-mask" data-role="help-mask"></div>
+    <aside id="help-sheet" class="encoding-sheet help-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>使用帮助</span>
+        <button id="btn-close-help" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="help-body">
+        <div class="encoding-hint">点标题展开，按步骤看。全部内容离线内置，不需要联网。</div>
+
+        <details open>
+          <summary>① 三分钟上手</summary>
+          <ol>
+            <li>顶栏点「打开」，选手机里的 TXT / Markdown / EPUB 文件；在微信里也可以点「用 EPUB 编辑器打开」直接送进来。</li>
+            <li>顶栏 📖 打开「书籍管理」→ 大纲，点「识别章节」，把长篇按「第 X 章」自动拆开。</li>
+            <li>改完点「保存」进书库（停止输入约 0.8 秒也会自动存）。</li>
+            <li>点「导出」→ 预览确认 → 生成 EPUB，在系统分享面板里选「保存到文件」或发给微信。</li>
+          </ol>
+        </details>
+
+        <details>
+          <summary>② 导入与乱码</summary>
+          <ul>
+            <li>支持 TXT、Markdown、EPUB；自动识别 UTF-8 / UTF-16 / GBK / Big5 等编码。</li>
+            <li>打开后是乱码：点标题栏右侧的编码按钮（显示「自动」或当前编码），换一种编码重新解码。</li>
+            <li>书库右上角「合并」可把多本 EPUB 拼成一本；PC 上把多份 TXT 一起拖进窗口会合并成一本多卷书。</li>
+            <li>网文广告（QQ 群、更新合集、短链）导入时会弹窗列出样例，点「取消」就原样保留。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>③ 章节、卷与图片标记</summary>
+          <ul>
+            <li>正文里的 <code>⟦CH:⟧</code> 是章节、<code>⟦VOL:⟧</code> 是卷、<code>⟦IMG:⟧</code> 是图片；导出时会自动还原，不要手改符号。</li>
+            <li>「书籍管理」→ 大纲里可改章节名、上下移排序、点「重编号」把序号排连续；删除章节时正文会并入相邻章，不丢字。</li>
+            <li>「图片」页可上传、重命名、替换、删除图片；未被引用的图片会标红提示。</li>
+            <li>「元数据」页填书名 / 作者 / 简介 / 封面，导出时写进 EPUB。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>④ 导出、另存与排版</summary>
+          <ul>
+            <li><strong>导出</strong>：无论当前是什么格式，都生成 EPUB；导出前可预览排版，并选紧凑 / 标准 / 宽松三档样式。</li>
+            <li><strong>另存</strong>：按打开时的格式输出（TXT→TXT、MD→MD、EPUB→EPUB），内部章节标记会还原成普通标题。</li>
+            <li>导出完成后会做一次结构自检，结果直接显示在提示里。</li>
+            <li>找不到导出的文件？确认后在系统分享面板里选「保存到文件」，自己挑目录和文件名。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>⑤ 书库、备份与误删</summary>
+          <ul>
+            <li>点顶栏 ☰ 打开书库，可按书名搜索、按修改时间 / 书名 / 章节数排序。</li>
+            <li>每次改动前会自动留一份旧版本，每篇最多 20 份，在「备份」里一键恢复。</li>
+            <li>删除的文档进「回收站」保留 30 天，可随时还原。</li>
+            <li>「整库备份」把全部文档、快照、图片、设置打包成一个文件；恢复时<strong>覆盖恢复会清空现有书库</strong>，想保留现有内容请选「合并导入」。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>⑥ 编辑操作</summary>
+          <ul>
+            <li>顶栏 🔍 查找替换，支持区分大小写、正则、全部替换；PC 上按 Ctrl/Cmd+F。</li>
+            <li>双击正文进入全屏专注，再双击 / 按 Esc / 返回键退出；全屏下没有工具栏，调节字号请先退出。</li>
+            <li>标题栏 A− / A+ 调字号，🌙 切夜间模式，字号和主题会记住。</li>
+            <li>PC 快捷键：Ctrl/Cmd+S 保存、Shift+S 另存、E 导出、N 新建、O 打开、F 查找；文件直接拖进窗口也能导入。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>⑦ 更新与反馈</summary>
+          <ul>
+            <li>发现新版会弹更新提示，点「立即更新」自动下载安装。</li>
+            <li>下载失败点「重试」；暂时不想更新可点「稍后再说」，下次启动会再提醒。</li>
+            <li>遇到问题点书库里的「建议」提交，内容匿名、不含书名和正文。</li>
+            <li>所有文档只存在本机，不上传服务器；换机请用「整库备份」。</li>
+          </ul>
+        </details>
+
+        <details>
+          <summary>⑧ 常见问题</summary>
+          <ul>
+            <li><strong>打开是乱码</strong>：标题栏编码按钮换一种编码重试。</li>
+            <li><strong>章节没拆开</strong>：确认原文有「第一章 / 第 1 章」这类独占一行的标题，或在大纲里手动加章节。</li>
+            <li><strong>导出后没看到文件</strong>：在分享面板选「保存到文件」，或先发给微信 / 网盘。</li>
+            <li><strong>图片不见了</strong>：书籍管理 → 图片页，标红的是缺失引用，点开可补图。</li>
+            <li><strong>误删 / 改错</strong>：先去回收站找，再用「备份」里的版本快照恢复。</li>
+          </ul>
+        </details>
       </div>
     </aside>
   </div>

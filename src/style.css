@@ -1090,3 +1090,93 @@ body.file-drag::after {
   letter-spacing: 1px;
   pointer-events: none;
 }
+
+/* 使用帮助：书库里的入口 + 底部弹层，内容全离线 */
+.help-entry {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 16px);
+  margin: 2px 8px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.help-entry-icon {
+  flex: 0 0 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 14px;
+  font-weight: 700;
+}
+.help-entry-text { flex: 1; min-width: 0; }
+.help-entry-arrow { color: var(--fg-muted); font-size: 18px; }
+.help-entry:hover { border-color: var(--accent); }
+
+/* 一次性小红点：看过帮助后清除，入口仍常驻 */
+#btn-docs { position: relative; }
+#btn-docs.unread::after,
+.help-entry.unread::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  pointer-events: none;
+}
+
+.help-sheet { height: 86vh; display: flex; flex-direction: column; }
+.help-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 14px calc(20px + env(safe-area-inset-bottom));
+}
+.help-body details {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 0 0 10px;
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+.help-body summary {
+  cursor: pointer;
+  padding: 12px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  list-style: none;
+}
+.help-body summary::-webkit-details-marker { display: none; }
+.help-body summary::after { content: '＋'; float: right; color: var(--fg-muted); font-weight: 400; }
+.help-body details[open] summary { border-bottom: 1px solid var(--border); }
+.help-body details[open] summary::after { content: '－'; }
+.help-body ul, .help-body ol { margin: 0; padding: 10px 14px 14px 32px; }
+.help-body li { font-size: 13px; line-height: 1.75; color: var(--fg); margin-bottom: 6px; }
+.help-body li:last-child { margin-bottom: 0; }
+.help-body strong { color: var(--accent); }
+.help-body code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: var(--accent);
+}
