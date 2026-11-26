@@ -84,7 +84,7 @@ echo ============================================
 echo   BUILD DONE
 echo   Release APK: %~dp0publish\EpubEditor.apk
 echo   Manifest:    %~dp0publish\update.json
-echo   Upload both files from publish/ to the server.
+echo   Next: node publish-gitee.mjs (APK to Gitee), then upload update.json to PythonAnywhere.
 echo ============================================
 echo.
 pause

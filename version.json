@@ -3,7 +3,7 @@
   "name": "1.23.0",
   "notes": "移除更新检查 6 小时节流：冷启动与回到前台实时检查，测试期发版即时可见。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
-  "download_url": "https://666032.xyz/epub/EpubEditor.apk",
+  "download_url": "https://gitee.com/zlbku/epub-editor-release/releases/download/latest/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",
   "min_android": 22,
   "force": true
