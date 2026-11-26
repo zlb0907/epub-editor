@@ -1,7 +1,7 @@
 {
-  "code": 15,
-  "name": "1.22.0",
-  "notes": "导入 TXT/EPUB 时提示并清理网文广告行；修复微信等外部打开文件冷启动不导入的问题。",
+  "code": 16,
+  "name": "1.23.0",
+  "notes": "移除更新检查 6 小时节流：冷启动与回到前台实时检查，测试期发版即时可见。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://666032.xyz/epub/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",

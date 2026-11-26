@@ -54,7 +54,6 @@ public class MainActivity extends BridgeActivity {
     private static final String SUGGEST_URL = "https://soshu.pythonanywhere.com/api/suggest";
     private static final String PREF_NAME = "epub_editor";
     private static final long PING_INTERVAL_MS = 12L * 60L * 60L * 1000L;
-    private static final long UPDATE_INTERVAL_MS = 6L * 60L * 60L * 1000L;
     // 复用 Capacitor 自带 androidx FileProvider；apk_update → files/apk/（见 file_paths.xml）
     private static final String APK_URI = "content://com.epub.editor.fileprovider/apk_update/update.apk";
     /* Cloudflare R2 对 Java/xxx 默认 UA 限速（实测 300KB/s vs 浏览器 1.5MB/s）。
@@ -88,7 +87,7 @@ public class MainActivity extends BridgeActivity {
         }
         handleIncoming(getIntent(), true);
         if (integrityBad) showIntegrityGate();
-        checkUpdate(); // 冷启动检查：6 小时节流，联网失败不阻塞
+        checkUpdate(); // 冷启动检查：无节流，测试期每次启动都查；联网失败不阻塞
         pingUsage(); // 匿名使用统计：后台线程、静默失败，不阻塞启动
     }
 
@@ -103,8 +102,8 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         pingUsage(); // 回到前台也报一次，12 小时节流
-        restoreForceGate(); // 已被持久化的强制更新门：节流期间重启也拦得住
-        checkUpdate(); // 回到前台也查一次，6 小时节流；用户长期挂后台也能收到 force 更新
+        restoreForceGate(); // 已被持久化的强制更新门：重启也拦得住
+        checkUpdate(); // 回到前台也查一次：无节流，切回即感知新版本
         // 从「安装未知应用」设置页返回后，已授权就自动续装
         if (pendingInstall) {
             pendingInstall = false;
@@ -364,15 +363,12 @@ public class MainActivity extends BridgeActivity {
     /* 强制更新                                                            */
     /* ------------------------------------------------------------------ */
 
-    /** 冷启动 + 回到前台都检查，6 小时节流；联网失败静默放行。 */
+    /** 冷启动 + 回到前台都检查，无节流（测试期需要频繁发版）；联网失败静默放行。 */
     private void checkUpdate() {
         if (forceUpdate) return;
         SharedPreferences p = prefs();
         // 已有持久化的待更新门：不必联网，交给 restoreForceGate 弹门
         if (p.getInt("pending_force_code", 0) > currentVersionCode()) return;
-        long now = System.currentTimeMillis();
-        if (now - p.getLong("last_update_check", 0L) < UPDATE_INTERVAL_MS) return;
-        p.edit().putLong("last_update_check", now).apply();
         new Thread(() -> {
             try {
                 JSONObject j = new JSONObject(httpGet(UPDATE_URL, 8000));
