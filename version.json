@@ -1,7 +1,7 @@
 {
-  "code": 20,
-  "name": "1.27.0",
-  "notes": "修复意见反馈在安卓端提交失败（桥方法 detached 调用导致 non-injected object）；双端版本对齐。",
+  "code": 21,
+  "name": "1.28.0",
+  "notes": "更新弹窗精简为「立即更新 / 退出应用」；下载失败可重试或稍后再说。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://gitee.com/zlbku/epub-editor-release/releases/download/latest/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",

@@ -451,7 +451,6 @@ public class MainActivity extends BridgeActivity {
         b.setMessage(msg);
         b.setCancelable(false);
         b.setPositiveButton("立即更新", (d, which) -> startForceDownload());
-        b.setNeutralButton("用浏览器下载", (d, which) -> openBrowserDownload());
         b.setNegativeButton("退出应用", (d, which) -> finishAffinity());
         AlertDialog dlg = b.create();
         dlg.setCanceledOnTouchOutside(false);
@@ -465,17 +464,6 @@ public class MainActivity extends BridgeActivity {
         });
         dlg.show();
         gateDialog = dlg;
-    }
-
-    /** 主源挂了也能靠系统浏览器装包；装完新版重启，门自动消失。 */
-    private void openBrowserDownload() {
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(fuUrl));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        } catch (Exception e) {
-            showToast("无法打开浏览器");
-        }
     }
 
     /** 失败态才放行：清掉持久化门，本次可继续用，下次启动会再提醒。 */
@@ -528,10 +516,10 @@ public class MainActivity extends BridgeActivity {
                 final String err = e.getMessage() == null ? "下载失败" : e.getMessage();
                 Log.i("EpubEditor", "force update download: " + err);
                 runOnUiThread(() -> {
-                    showToast("下载失败：" + err + "，可点「用浏览器下载」或「稍后再说」");
+                    showToast("下载失败：" + err + "，可点「重试」或「稍后再说」");
                     if (gateDialog == null) return;
                     gateDialog.setMessage("自动更新失败：" + err
-                            + "\n\n可点「用浏览器下载」手动安装，或「稍后再说」下次启动再提醒。");
+                            + "\n\n可点「重试」重新下载，或「稍后再说」下次启动再提醒。");
                     android.widget.Button pos = gateDialog.getButton(DialogInterface.BUTTON_POSITIVE);
                     if (pos != null) { pos.setEnabled(true); pos.setText("重试"); }
                     android.widget.Button neg = gateDialog.getButton(DialogInterface.BUTTON_NEGATIVE);
