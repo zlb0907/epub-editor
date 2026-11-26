@@ -363,12 +363,9 @@ public class MainActivity extends BridgeActivity {
     /* 强制更新                                                            */
     /* ------------------------------------------------------------------ */
 
-    /** 冷启动 + 回到前台都检查，无节流（测试期需要频繁发版）；联网失败静默放行。 */
+    /** 每次都联网，以云端清单刷新持久化门；联网失败才保留缓存门，离线仍拦得住。 */
     private void checkUpdate() {
-        if (forceUpdate) return;
         SharedPreferences p = prefs();
-        // 已有持久化的待更新门：不必联网，交给 restoreForceGate 弹门
-        if (p.getInt("pending_force_code", 0) > currentVersionCode()) return;
         new Thread(() -> {
             try {
                 JSONObject j = new JSONObject(httpGet(UPDATE_URL, 8000));
@@ -389,7 +386,15 @@ public class MainActivity extends BridgeActivity {
                         .putString("pending_force_url", urlFinal)
                         .putString("pending_force_sha", shaFinal).apply();
                 runOnUiThread(() -> {
+                    // 云端清单变了：用新文案 / 新地址重建已显示的门
+                    boolean changed = !(fuName.equals(name) && fuNotes.equals(notes)
+                            && fuUrl.equals(urlFinal) && fuSha.equals(shaFinal));
                     fuName = name; fuNotes = notes; fuUrl = urlFinal; fuSha = shaFinal;
+                    if (changed && gateShown && !updating && gateDialog != null) {
+                        gateDialog.dismiss();
+                        gateDialog = null;
+                        gateShown = false;
+                    }
                     forceUpdate = true;
                     showForceGate();
                 });

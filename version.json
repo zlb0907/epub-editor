@@ -1,7 +1,7 @@
 {
-  "code": 17,
-  "name": "1.24.0",
-  "notes": "更新下载源切换为 Gitee 固定 Release 附件，国内下载更快；用于验证 App 内更新链路。",
+  "code": 18,
+  "name": "1.25.0",
+  "notes": "修复强制更新门缓存不刷新：每次启动以云端清单为准，新版本即时生效；离线仍保留缓存门。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://gitee.com/zlbku/epub-editor-release/releases/download/latest/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",
