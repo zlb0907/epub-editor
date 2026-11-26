@@ -10,7 +10,7 @@ import {
   parseFile, buildTextExport, buildEpubExport, formatLabel, decodeWithEncoding,
   encodingLabel, ENCODINGS, findChapters, splitChapters, joinChapters, assessTextQuality,
   mergeEpubs, findStructure, splitStructure, joinStructure, readingStats, reorderOutline,
-  autoDetectChapters, cleanText, mergeTextsToVolumes, renumberChapters, buildPreviewHtml,
+  autoDetectChapters, cleanText, cleanAds, detectAds, mergeTextsToVolumes, renumberChapters, buildPreviewHtml,
 } from './formats.js'
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
@@ -754,6 +754,11 @@ function escapeHtml(s) {
 // 真正把解析结果写入文档库（乱码检测通过后调用）
 async function commitImport(parsed) {
   if (readOnlyBlock()) return
+  // 网文广告：导入时先问，只删广告整行；取消则原样入库
+  const ads = detectAds(parsed.content)
+  if (ads.count && confirm(`检测到 ${ads.count} 处网文广告：\n${ads.samples.join('\n')}\n\n是否立即清理？`)) {
+    parsed = { ...parsed, content: cleanAds(parsed.content) }
+  }
   await saveCurrent(true)
   const doc = await db.createDoc({
     title: parsed.suggestedTitle || '导入的文档',
@@ -845,6 +850,10 @@ async function importMergedTexts(files) {
       return
     }
     const merged = mergeTextsToVolumes(entries)
+    const ads = detectAds(merged.content)
+    if (ads.count && confirm(`检测到 ${ads.count} 处网文广告：\n${ads.samples.join('\n')}\n\n是否立即清理？`)) {
+      merged.content = cleanAds(merged.content)
+    }
     await saveCurrent(true)
     const title = `合集（${entries.length} 册）`
     const doc = await db.createDoc({
@@ -2749,14 +2758,20 @@ function bindEvents() {
       if (e.key === 'Enter') { e.preventDefault(); saveGoalTarget() }
     })
   }
-  // Android「用其他应用打开」：原生把文件复制进缓存后发 fileOpened 事件
-  window.addEventListener('fileOpened', (e) => {
-    let payload = e.detail
-    if (typeof payload === 'string') {
-      try { payload = JSON.parse(payload) } catch { return }
-    }
-    openExternalFile(payload)
-  })
+  // Android「用其他应用打开」：原生把文件复制进缓存后发 fileOpened 事件。
+  // 事件只当通知——冷启动时它早于本监听器，带数据的事件会永久丢失。
+  // 数据统一由 JS 用 takePendingFile() 拉取并消费，取走即清空，天然去重。
+  const pullPending = async () => {
+    const bridge = window.EpubEditor
+    if (!bridge || typeof bridge.takePendingFile !== 'function') return
+    try {
+      const raw = bridge.takePendingFile()
+      if (!raw) return
+      await openExternalFile(JSON.parse(raw))
+    } catch { /* 无待打开文件或桥接未就绪 */ }
+  }
+  window.addEventListener('fileOpened', () => { pullPending() })
+  pullPending() // 冷启动兜底：事件先于 JS 注册时靠这一句补上
   // PC 拖拽导入：必须全局 preventDefault，否则 Chromium 会用 file:// 导航替换页面（白屏）
   let dragDepth = 0
   const resetDrag = () => { dragDepth = 0; document.body.classList.remove('file-drag') }

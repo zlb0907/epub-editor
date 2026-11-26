@@ -382,24 +382,46 @@ export function autoDetectChapters(text) {
 }
 
 /* ---------- 正文清洗：TXT 网文常见杂质 ----------
- * 只在导出前作用于副本，不改动书库正文。
+ * 导出前静默清洗；导入前用 detectAds / cleanAds 只删广告整行并先征询用户。
  * 返回 { text, stats }：stats 为各类清理计数。
  */
+// 网文推广行：QQ 群 / 搜书神器 / 更新合集 / 短链说明行，兼容 ①②③ 序号前缀
+const AD_RE = [
+  /^\s*[①-⑳]?\s*(?:最新网址|请收藏|收藏本站|请记住|记住网址|手机阅读|手机版阅读|更多精彩|全文阅读|请支持正版|本站提供|txt下载|免费下载|最新章节请|未完待续|本章未完|想要书|加群|qq\s*群|微信公众号|扫一扫|侵权必删|如有侵权|请告知|幽默笑话|好看的小说|独家首发|首发)\S{0,60}$/i,
+  /^\s*[①-⑳]?\s*(?:每日更新|每天更新|网文清理广告|搜书神器|找书神器|历史更新合集|更新合集)/i,
+  /^\s*[①-⑳]?\s*每[天日]\s*\d+\s*本[^\n]{0,30}(?:合集|链接|更新)/i,
+]
+const URL_RE = /^\s*(?:https?:\/\/|www\.|m\.|[a-z0-9-]+\.(?:com|cn|net|org|cc|xyz|top|info|me)\b)/i
+function isAdLine(line) {
+  if (/⟦(?:CH|VOL|IMG):/.test(line)) return false
+  return AD_RE.some((re) => re.test(line)) || URL_RE.test(line)
+}
+/** 导入时提示用：广告行数 + 最多 3 条样例。 */
+export function detectAds(text) {
+  const samples = []
+  let count = 0
+  for (const line of String(text || '').split(/\r?\n/)) {
+    if (!isAdLine(line)) continue
+    count++
+    if (samples.length < 3) samples.push(line.trim().slice(0, 40))
+  }
+  return { count, samples }
+}
+/** 只删广告整行，不动空行 / 缩进 / 章节标记。 */
+export function cleanAds(text) {
+  return String(text || '').split(/\r?\n/).filter((line) => !isAdLine(line)).join('\n')
+}
 export function cleanText(text) {
   const src = String(text || '')
   if (!src) return { text: src, stats: {} }
   const lines = src.split(/\r?\n/)
   const stats = { ad: 0, url: 0, blank: 0, indent: 0 }
-  // 广告整行：「最新网址 / 请收藏 / 手机阅读 / 本章未完」等独立成行的推广句
-  const adLine = /^\s*(?:最新网址|请收藏|收藏本站|请记住|记住网址|手机阅读|手机版阅读|更多精彩|全文阅读|请支持正版|本站提供|txt下载|免费下载|最新章节请|未完待续|本章未完|想要书|加群|qq群|微信公众号|扫一扫|侵权必删|如有侵权|请告知|幽默笑话|好看的小说|独家首发|首发|正文[ \t]*)\S{0,60}$/i
-  const urlLine = /^\s*(?:https?:\/\/|www\.|m\.|[a-z0-9-]+\.(?:com|cn|net|org|cc|xyz|top|info|me)\b)/i
   const out = []
   let blankRun = 0
   for (const line of lines) {
     // 标记行（⟦CH:/VOL:/IMG:）绝不清洗
     if (/⟦(?:CH|VOL|IMG):/.test(line)) { out.push(line); blankRun = 0; continue }
-    if (adLine.test(line)) { stats.ad++; continue }
-    if (urlLine.test(line)) { stats.url++; continue }
+    if (isAdLine(line)) { URL_RE.test(line) ? stats.url++ : stats.ad++; continue }
     // 段首空格：全角/半角缩进统一去掉，但保留标题行前的排版空格语义
     const trimmedLead = line.replace(/^[\s　]+/, '')
     if (trimmedLead !== line && trimmedLead) { stats.indent++; out.push(trimmedLead); blankRun = 0; continue }

@@ -302,6 +302,8 @@ public class MainActivity extends BridgeActivity {
             int n;
             while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
         } catch (Exception e) {
+            Log.w("EpubEditor", "copyUriToCache failed: " + e.getMessage());
+            runOnUiThread(() -> showToast("无法读取该文件，请先在微信里点保存到手机再导入"));
             return null;
         }
         return out;
@@ -330,12 +332,11 @@ public class MainActivity extends BridgeActivity {
         pendingName = file.getName();
         Runnable notify = () -> {
             try {
-                JSONObject data = new JSONObject();
-                data.put("path", pendingPath);
-                data.put("name", pendingName);
-                getBridge().triggerJSEvent("fileOpened", "window", data.toString());
+                // 只发通知：冷启动时 JS 监听器晚于本事件注册，带数据的事件会永久丢失。
+                // 数据统一由 JS 调 takePendingFile() 拉取并消费。
+                getBridge().triggerJSEvent("fileOpened", "window", "{}");
             } catch (Exception ignored) {
-                // WebView 尚未就绪时忽略，冷启动场景下上面已做延时
+                // 桥接尚未就绪时 JS 启动时还会主动拉一次
             }
         };
         if (delay) new Handler(Looper.getMainLooper()).postDelayed(notify, 1200);
@@ -686,6 +687,23 @@ public class MainActivity extends BridgeActivity {
 
     /** 网页端「意见反馈」调用；同步返回 "ok" 或错误文案（桥接线程可直接发网络请求）。 */
     private class SuggestBridge {
+        /** JS 启动后 / 收到通知后拉取文件，取走即清空，天然去重。 */
+        @JavascriptInterface
+        public String takePendingFile() {
+            String path = pendingPath, name = pendingName;
+            pendingPath = "";
+            pendingName = "";
+            if (path == null || path.isEmpty()) return "";
+            try {
+                JSONObject data = new JSONObject();
+                data.put("path", path);
+                data.put("name", name == null ? "" : name);
+                return data.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface
         public String submitSuggestion(String text, String contact) {
             try {

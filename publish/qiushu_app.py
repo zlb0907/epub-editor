@@ -904,39 +904,53 @@ def page_update():
 # 导入即建表；出错只让 /api/* 返回 503，不影响 app.py 其余路由
 init_db()
 
-# ── EPUB 编辑器安卓更新源（V1.21 起：R2 跳板）──────────────────────────
-# 本文件部署一次后永不再改：三个入口全部 302 到 Cloudflare R2。
-# App 端 HttpURLConnection 已开 setInstanceFollowRedirects(true)，会自动跟随；
-# 存量旧版本无需重装即可从 R2 读到最新清单。
-# 发版 = 只把 publish/update.json + publish/EpubEditor.apk 传到 R2 的 epub/ 目录。
+# ── EPUB 编辑器安卓更新源（V1.11）──────────────────────────────────────
+# /epub/update.json    版本清单
+# /epub/EpubEditor.apk 安装包
+# /epub/               人工下载页
+# 只读固定文件，不拼接用户输入；每次请求实时读盘，发版无需 Reload。
 EPUB_DIR = os.path.join(HERE, "epub_update")
-EPUB_R2_BASE = "https://666032.xyz/epub"
 
 
-def r2_redirect(path):
-    """302 到 R2；禁缓存，避免老清单被中间层缓存住。"""
-    resp = redirect(EPUB_R2_BASE + path, code=302)
-    resp.headers["Cache-Control"] = "no-store, max-age=0"
-    return resp
+def read_epub_file(name):
+    try:
+        with open(os.path.join(EPUB_DIR, name), "rb") as f:
+            return f.read()
+    except OSError:
+        return None
 
 
 @bp.route("/epub/update.json")
 def api_epub_update_manifest():
-    return r2_redirect("/update.json")
+    raw = read_epub_file("update.json")
+    if raw is None:
+        return Response("尚未上传 update.json", 404,
+                        {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"})
+    return Response(raw, 200, dict(OR_HEADERS,
+                                   **{"Content-Type": "application/json; charset=utf-8"}))
 
 
 @bp.route("/epub/EpubEditor.apk")
 def api_epub_update_apk():
-    return r2_redirect("/EpubEditor.apk")
+    raw = read_epub_file("EpubEditor.apk")
+    if raw is None:
+        return Response("尚未上传 EpubEditor.apk", 404,
+                        {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"})
+    return Response(raw, 200, dict(OR_HEADERS, **{
+        "Content-Type": "application/vnd.android.package-archive",
+        "Content-Disposition": 'attachment; filename="EpubEditor.apk"',
+    }))
 
 
 @bp.route("/epub/")
 def epub_download_page():
+    raw = read_epub_file("EpubEditor.apk")
+    size = f"{len(raw) // 1024} KB" if raw else "未上传"
     return Response(
         "<!doctype html><meta charset=utf-8><title>EPUB 编辑器</title>"
         "<h2>EPUB 编辑器 · Android</h2>"
-        "<p>安装包托管在 R2，点下面链接下载最新版：</p>"
-        "<p><a href='" + EPUB_R2_BASE + "/EpubEditor.apk'>下载最新版 APK</a></p>",
+        "<p>安装包：" + size + "</p>"
+        "<p><a href='/epub/EpubEditor.apk'>下载最新版 APK</a></p>",
         200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"})
 
 

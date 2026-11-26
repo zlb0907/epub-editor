@@ -1,10 +1,10 @@
 {
-  "code": 14,
-  "name": "1.21.0",
-  "notes": "修复更新包下载缓慢：请求改用浏览器 UA，R2 下载速度提升约 5 倍。",
+  "code": 15,
+  "name": "1.22.0",
+  "notes": "导入 TXT/EPUB 时提示并清理网文广告行；修复微信等外部打开文件冷启动不导入的问题。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://666032.xyz/epub/EpubEditor.apk",
-  "fallback_url": "https://soshu.pythonanywhere.com/epub/EpubEditor.apk",
+  "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",
   "min_android": 22,
   "force": true
 }
