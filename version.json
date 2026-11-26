@@ -1,7 +1,7 @@
 {
-  "code": 19,
-  "name": "1.26.0",
-  "notes": "收紧网文广告识别避免误删正文；更新门支持备用下载源、浏览器下载与稍后再说；PC 热更新与菜单/反馈桥修复，双端版本对齐。",
+  "code": 20,
+  "name": "1.27.0",
+  "notes": "修复意见反馈在安卓端提交失败（桥方法 detached 调用导致 non-injected object）；双端版本对齐。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://gitee.com/zlbku/epub-editor-release/releases/download/latest/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",

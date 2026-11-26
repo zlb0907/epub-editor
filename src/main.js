@@ -2620,14 +2620,17 @@ function bindEvents() {
     if (!els.suggestText) return
     const text = (els.suggestText.value || '').trim()
     if (text.length < 4) { toast('建议至少 4 个字'); return }
-    const bridge = window.EpubEditor && window.EpubEditor.submitSuggestion
-    if (typeof bridge !== 'function') { toast('请在 App 内提交建议'); return }
+    // Android addJavascriptInterface 注入的方法必须以「对象.方法()」调用：
+    // 先把方法赋给变量再独立调用会丢 this，Chromium 会抛
+    // "Java bridge method can't be invoked on a non-injected object"，反馈永远提交不出去。
+    const host = window.EpubEditor
+    if (!host || typeof host.submitSuggestion !== 'function') { toast('请在 App 内提交建议'); return }
     els.btnSuggestSubmit.disabled = true
     els.suggestMsg.textContent = '提交中…'
     // Android 桥同步返回字符串，PC 桥（ipcRenderer.invoke）返回 Promise：统一 await 兼容
     setTimeout(async () => {
       try {
-        const r = await Promise.resolve(bridge(text, els.suggestContact.value || ''))
+        const r = await Promise.resolve(host.submitSuggestion(text, els.suggestContact.value || ''))
         if (r === 'ok') {
           els.suggestText.value = ''
           els.suggestContact.value = ''

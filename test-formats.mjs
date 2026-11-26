@@ -1,5 +1,6 @@
 import { findChapters, splitChapters, chapterMark, parseFile, buildEpubExport, assessTextQuality, decodeWithEncoding, detectAds, cleanAds, cleanText } from './src/formats.js'
 import JSZip from 'jszip'
+import { readFileSync } from 'node:fs'
 
 let pass = 0, fail = 0
 function check(name, cond, extra = '') {
@@ -107,6 +108,17 @@ check('cleanAds 保留 m. 开头的正文与章节', cleaned.includes('m.2 他�
 check('cleanAds 删净推广行与短链', !cleaned.includes('每日更新') && !cleaned.includes('搜书神器') && !cleaned.includes('kdocs.cn'))
 check('cleanText 同样不误删正文', cleanText(adSample).text.includes('m.2 他走进屋里'))
 check('章节标记行永不被当广告', detectAds(`${chapterMark('第一章 开端')}\n每日更新qq群123`).count === 1)
+
+// --- 原生桥调用形态静态检查 ---
+// Android WebView 的 addJavascriptInterface 方法一旦被赋给变量再独立调用就会丢 this，
+// Chromium 抛 "Java bridge method can't be invoked on a non-injected object"，反馈提交必失败。
+const mainSrc = readFileSync(new URL('./src/main.js', import.meta.url), 'utf8')
+const sStart = mainSrc.indexOf('function submitSuggestion()')
+const sEnd = mainSrc.indexOf('els.btnBackups.addEventListener', sStart)
+const suggestFn = sStart >= 0 && sEnd > sStart ? mainSrc.slice(sStart, sEnd) : ''
+check('意见反馈以 host.submitSuggestion() 成员调用', /host\.submitSuggestion\(text,/.test(suggestFn))
+check('意见反馈不再 detached 调用桥方法', !/Promise\.resolve\(bridge\(/.test(suggestFn) && !/const bridge\s*=\s*window\.EpubEditor/.test(suggestFn))
+check('微信外部打开仍是成员调用 takePendingFile()', /bridge\.takePendingFile\(\)/.test(mainSrc))
 
 console.log(`\n===== 结果: ${pass} PASS / ${fail} FAIL =====`)
 process.exit(fail ? 1 : 0)
