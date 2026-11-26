@@ -66,7 +66,7 @@ public class MainActivity extends BridgeActivity {
     private volatile boolean forceUpdate = false;
     private boolean gateShown = false;
     private AlertDialog gateDialog = null;
-    private String fuName = "", fuNotes = "", fuUrl = "", fuSha = "";
+    private String fuName = "", fuNotes = "", fuUrl = "", fuSha = "", fuFallback = "";
 
     /* ================= L2 完整性自检 =================
        打包期由 build-integrity.mjs 把官方签名指纹与 assets 的 SHA-256 写进 Integrity.java；
@@ -373,23 +373,29 @@ public class MainActivity extends BridgeActivity {
                 boolean force = j.optBoolean("force", true);
                 String url = j.optString("url", "");
                 String sha = j.optString("sha256", "");
+                // 备用源：与主源不同且必须是 https，避免清单把下载带去任意地址
+                String fb = j.optString("fallback_url", "");
+                if (!fb.startsWith("https://") || fb.equals(url)) fb = "";
                 // 占位清单 / 缺 APK / 坏地址 → 放行
                 if (!force || remote <= currentVersionCode()) return;
                 if (!url.startsWith("https://") || sha.length() < 64) return;
                 final String name = j.optString("name", "");
                 final String notes = j.optString("notes", "");
-                final String urlFinal = url, shaFinal = sha;
-                // 持久化门状态：节流窗口内重启 App 也绕不过 force 更新
+                final String urlFinal = url, shaFinal = sha, fbFinal = fb;
+                // 持久化门状态：离线重启也拦得住 force 更新
                 p.edit().putInt("pending_force_code", remote)
                         .putString("pending_force_name", name)
                         .putString("pending_force_notes", notes)
                         .putString("pending_force_url", urlFinal)
-                        .putString("pending_force_sha", shaFinal).apply();
+                        .putString("pending_force_sha", shaFinal)
+                        .putString("pending_force_fallback", fbFinal).apply();
                 runOnUiThread(() -> {
                     // 云端清单变了：用新文案 / 新地址重建已显示的门
                     boolean changed = !(fuName.equals(name) && fuNotes.equals(notes)
-                            && fuUrl.equals(urlFinal) && fuSha.equals(shaFinal));
-                    fuName = name; fuNotes = notes; fuUrl = urlFinal; fuSha = shaFinal;
+                            && fuUrl.equals(urlFinal) && fuSha.equals(shaFinal)
+                            && fuFallback.equals(fbFinal));
+                    fuName = name; fuNotes = notes; fuUrl = urlFinal;
+                    fuSha = shaFinal; fuFallback = fbFinal;
                     if (changed && gateShown && !updating && gateDialog != null) {
                         gateDialog.dismiss();
                         gateDialog = null;
@@ -412,7 +418,7 @@ public class MainActivity extends BridgeActivity {
         if (pending <= currentVersionCode()) {
             p.edit().remove("pending_force_code").remove("pending_force_name")
                     .remove("pending_force_notes").remove("pending_force_url")
-                    .remove("pending_force_sha").apply();
+                    .remove("pending_force_sha").remove("pending_force_fallback").apply();
             return;
         }
         String url = p.getString("pending_force_url", "");
@@ -421,6 +427,7 @@ public class MainActivity extends BridgeActivity {
         fuName = p.getString("pending_force_name", "");
         fuNotes = p.getString("pending_force_notes", "");
         fuUrl = url; fuSha = sha;
+        fuFallback = p.getString("pending_force_fallback", "");
         forceUpdate = true;
         showForceGate();
     }
@@ -444,6 +451,7 @@ public class MainActivity extends BridgeActivity {
         b.setMessage(msg);
         b.setCancelable(false);
         b.setPositiveButton("立即更新", (d, which) -> startForceDownload());
+        b.setNeutralButton("用浏览器下载", (d, which) -> openBrowserDownload());
         b.setNegativeButton("退出应用", (d, which) -> finishAffinity());
         AlertDialog dlg = b.create();
         dlg.setCanceledOnTouchOutside(false);
@@ -459,6 +467,31 @@ public class MainActivity extends BridgeActivity {
         gateDialog = dlg;
     }
 
+    /** 主源挂了也能靠系统浏览器装包；装完新版重启，门自动消失。 */
+    private void openBrowserDownload() {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(fuUrl));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            showToast("无法打开浏览器");
+        }
+    }
+
+    /** 失败态才放行：清掉持久化门，本次可继续用，下次启动会再提醒。 */
+    private void deferForceGate() {
+        prefs().edit().remove("pending_force_code").remove("pending_force_name")
+                .remove("pending_force_notes").remove("pending_force_url")
+                .remove("pending_force_sha").remove("pending_force_fallback").apply();
+        forceUpdate = false;
+        gateShown = false;
+        if (gateDialog != null) { gateDialog.dismiss(); gateDialog = null; }
+        try {
+            WebView web = getBridge().getWebView();
+            if (web != null) { web.setEnabled(true); web.setClickable(true); }
+        } catch (Exception ignored) { }
+    }
+
     private void startForceDownload() {
         if (updating) return;
         updating = true;
@@ -470,19 +503,42 @@ public class MainActivity extends BridgeActivity {
                 if (dir != null && !dir.isDirectory() && !dir.mkdirs())
                     throw new Exception("无法创建下载目录");
                 File f = apkFile();
-                if (f.exists() && !f.delete()) throw new Exception("无法清理旧安装包");
-                String got = httpDownload(fuUrl, f);
-                if (!fuSha.equalsIgnoreCase(got)) {
-                    if (f.exists()) f.delete();
-                    throw new Exception("安装包校验失败");
+                // 主源 → 备用源，任一 SHA 校验通过即安装
+                java.util.List<String> sources = new java.util.ArrayList<>();
+                sources.add(fuUrl);
+                if (fuFallback.startsWith("https://") && !fuFallback.equals(fuUrl)) sources.add(fuFallback);
+                String lastErr = "无可用下载地址";
+                for (String src : sources) {
+                    try {
+                        if (f.exists() && !f.delete()) throw new Exception("无法清理旧安装包");
+                        String got = httpDownload(src, f);
+                        if (!fuSha.equalsIgnoreCase(got)) {
+                            if (f.exists()) f.delete();
+                            throw new Exception("安装包校验失败");
+                        }
+                        installIfAllowed();
+                        return;
+                    } catch (Exception e) {
+                        lastErr = e.getMessage() == null ? "下载失败" : e.getMessage();
+                        Log.i("EpubEditor", "force update source failed: " + src + " -> " + lastErr);
+                    }
                 }
-                installIfAllowed();
+                throw new Exception(lastErr);
             } catch (Exception e) {
-                Log.i("EpubEditor", "force update download: " + e.getMessage());
-                showToast("下载失败：" + e.getMessage() + "，请点「立即更新」重试");
+                final String err = e.getMessage() == null ? "下载失败" : e.getMessage();
+                Log.i("EpubEditor", "force update download: " + err);
                 runOnUiThread(() -> {
-                    if (gateDialog != null)
-                        gateDialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(true);
+                    showToast("下载失败：" + err + "，可点「用浏览器下载」或「稍后再说」");
+                    if (gateDialog == null) return;
+                    gateDialog.setMessage("自动更新失败：" + err
+                            + "\n\n可点「用浏览器下载」手动安装，或「稍后再说」下次启动再提醒。");
+                    android.widget.Button pos = gateDialog.getButton(DialogInterface.BUTTON_POSITIVE);
+                    if (pos != null) { pos.setEnabled(true); pos.setText("重试"); }
+                    android.widget.Button neg = gateDialog.getButton(DialogInterface.BUTTON_NEGATIVE);
+                    if (neg != null) {
+                        neg.setText("稍后再说");
+                        neg.setOnClickListener(v -> deferForceGate());
+                    }
                 });
             } finally {
                 updating = false;

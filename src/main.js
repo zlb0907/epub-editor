@@ -2624,10 +2624,10 @@ function bindEvents() {
     if (typeof bridge !== 'function') { toast('请在 App 内提交建议'); return }
     els.btnSuggestSubmit.disabled = true
     els.suggestMsg.textContent = '提交中…'
-    // 让「提交中」先绘制，再走同步桥接
-    setTimeout(() => {
+    // Android 桥同步返回字符串，PC 桥（ipcRenderer.invoke）返回 Promise：统一 await 兼容
+    setTimeout(async () => {
       try {
-        const r = bridge(text, els.suggestContact.value || '')
+        const r = await Promise.resolve(bridge(text, els.suggestContact.value || ''))
         if (r === 'ok') {
           els.suggestText.value = ''
           els.suggestContact.value = ''

@@ -1,4 +1,4 @@
-import { findChapters, splitChapters, chapterMark, parseFile, buildEpubExport, assessTextQuality, decodeWithEncoding } from './src/formats.js'
+import { findChapters, splitChapters, chapterMark, parseFile, buildEpubExport, assessTextQuality, decodeWithEncoding, detectAds, cleanAds, cleanText } from './src/formats.js'
 import JSZip from 'jszip'
 
 let pass = 0, fail = 0
@@ -89,6 +89,24 @@ const randBytes = new Uint8Array(4000)
 for (let i = 0; i < randBytes.length; i++) randBytes[i] = 0x81 + (i * 37) % 126
 const fakeChinese = decodeWithEncoding(randBytes.buffer, 'gb18030').content
 check('随机字节GBK解出的生僻字判乱码', assessTextQuality(fakeChinese).garbled === true, 'len=' + fakeChinese.length)
+
+// --- 网文广告识别回归：导出端是静默清洗，宁可漏删也绝不能误删正文 ---
+const adSample = `第一章 开端
+正文第一行。
+m.2 他走进屋里，看见桌上放着一封信。
+m.生物老师说要早睡
+每日更新qq群1036635493
+每日更新qq群
+①搜书神器
+②每天500本历史更新合集链接:
+https://www.kdocs.cn/l/ckGvo3Kkf4QP
+正文第二行。`
+check('广告识别恰好 5 行', detectAds(adSample).count === 5, JSON.stringify(detectAds(adSample)))
+const cleaned = cleanAds(adSample)
+check('cleanAds 保留 m. 开头的正文与章节', cleaned.includes('m.2 他走进屋里') && cleaned.includes('m.生物老师说要早睡') && cleaned.includes('第一章 开端') && cleaned.includes('正文第二行。'))
+check('cleanAds 删净推广行与短链', !cleaned.includes('每日更新') && !cleaned.includes('搜书神器') && !cleaned.includes('kdocs.cn'))
+check('cleanText 同样不误删正文', cleanText(adSample).text.includes('m.2 他走进屋里'))
+check('章节标记行永不被当广告', detectAds(`${chapterMark('第一章 开端')}\n每日更新qq群123`).count === 1)
 
 console.log(`\n===== 结果: ${pass} PASS / ${fail} FAIL =====`)
 process.exit(fail ? 1 : 0)

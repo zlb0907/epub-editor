@@ -391,10 +391,18 @@ const AD_RE = [
   /^\s*[①-⑳]?\s*(?:每日更新|每天更新|网文清理广告|搜书神器|找书神器|历史更新合集|更新合集)/i,
   /^\s*[①-⑳]?\s*每[天日]\s*\d+\s*本[^\n]{0,30}(?:合集|链接|更新)/i,
 ]
-const URL_RE = /^\s*(?:https?:\/\/|www\.|m\.|[a-z0-9-]+\.(?:com|cn|net|org|cc|xyz|top|info|me)\b)/i
+// 网址行必须「整行就是网址」。旧规则的 m\. 分支会把「m.2 他走进屋里」误判成广告，
+// 而导出端是静默删除，宁可漏删也不能误删正文；含空白/中文/全角标点的说明行一律保留。
+const URL_RE = /^(?:https?:\/\/|www\.)\S+$/i
+const DOMAIN_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|cn|net|org|cc|xyz|top|info|me|io|vip|site|club|app|dev|la|pw|ru|us|uk|jp|de|tv|co)(?:\/\S*)?$/i
+function isUrlLine(line) {
+  const s = String(line).trim()
+  if (!s || /[\s\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(s)) return false
+  return URL_RE.test(s) || DOMAIN_RE.test(s)
+}
 function isAdLine(line) {
   if (/⟦(?:CH|VOL|IMG):/.test(line)) return false
-  return AD_RE.some((re) => re.test(line)) || URL_RE.test(line)
+  return AD_RE.some((re) => re.test(line)) || isUrlLine(line)
 }
 /** 导入时提示用：广告行数 + 最多 3 条样例。 */
 export function detectAds(text) {
@@ -421,7 +429,7 @@ export function cleanText(text) {
   for (const line of lines) {
     // 标记行（⟦CH:/VOL:/IMG:）绝不清洗
     if (/⟦(?:CH|VOL|IMG):/.test(line)) { out.push(line); blankRun = 0; continue }
-    if (isAdLine(line)) { URL_RE.test(line) ? stats.url++ : stats.ad++; continue }
+    if (isAdLine(line)) { isUrlLine(line) ? stats.url++ : stats.ad++; continue }
     // 段首空格：全角/半角缩进统一去掉，但保留标题行前的排版空格语义
     const trimmedLead = line.replace(/^[\s　]+/, '')
     if (trimmedLead !== line && trimmedLead) { stats.indent++; out.push(trimmedLead); blankRun = 0; continue }

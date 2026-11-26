@@ -1,7 +1,7 @@
 {
-  "code": 18,
-  "name": "1.25.0",
-  "notes": "修复强制更新门缓存不刷新：每次启动以云端清单为准，新版本即时生效；离线仍保留缓存门。",
+  "code": 19,
+  "name": "1.26.0",
+  "notes": "收紧网文广告识别避免误删正文；更新门支持备用下载源、浏览器下载与稍后再说；PC 热更新与菜单/反馈桥修复，双端版本对齐。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://gitee.com/zlbku/epub-editor-release/releases/download/latest/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",
