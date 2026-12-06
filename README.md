@@ -26,10 +26,6 @@
 |---|---|
 | ![章节大纲](docs/images/04-outline.png) | ![EPUB 导出预览](docs/images/06-export-preview.png) |
 
-| 手机编辑器 | 手机书库 |
-|---|---|
-| ![手机编辑器](docs/images/mobile-01-editor.png) | ![手机书库](docs/images/mobile-02-library.png) |
-
 > 正文里的章节标记 `⟦CH:⟧`、图片标记 `⟦IMG:⟧` 与备份分支，另见 [正文标记说明](docs/images/marks.png) 与 [备份与恢复流程](docs/images/backup-flow.png)。
 
 ---
@@ -77,7 +73,17 @@
 
 ---
 
-## 三、许可证与致谢
+## 三、赞助
+
+如果它帮你少折腾过一次，扫码请作者喝杯咖啡——1 元也算，金额随意，不影响任何功能。
+
+| 支付宝 | 微信支付 |
+|:---:|:---:|
+| ![支付宝收款码](docs/images/sponsor-alipay.jpg) | ![微信收款码](docs/images/sponsor-wechat.jpg) |
+
+---
+
+## 四、许可证与致谢
 
 MIT 开源，免费使用。欢迎提 issue 和 PR。
 
