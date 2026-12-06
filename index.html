@@ -322,84 +322,204 @@
         <div class="encoding-hint">点标题展开，按步骤看。全部内容离线内置，不需要联网。</div>
 
         <details open>
-          <summary>① 三分钟上手</summary>
-          <ol>
-            <li>顶栏点「打开」，选手机里的 TXT / Markdown / EPUB 文件；在微信里也可以点「用 EPUB 编辑器打开」直接送进来。</li>
-            <li>顶栏 📖 打开「书籍管理」→ 大纲，点「识别章节」，把长篇按「第 X 章」自动拆开。</li>
-            <li>改完点「保存」进书库（停止输入约 0.8 秒也会自动存）。</li>
-            <li>点「导出」→ 预览确认 → 生成 EPUB，在系统分享面板里选「保存到文件」或发给微信。</li>
-          </ol>
+          <summary>① 三分钟上手（看图照做）</summary>
+          <div class="help-inner">
+            <figure class="help-fig">
+              <svg viewBox="0 0 340 300" role="img" aria-label="打开、识别章节、保存、导出四步流程">
+                <title>三分钟上手流程</title>
+                <desc>依次打开文件、识别章节、保存进书库、预览并导出 EPUB</desc>
+                <defs>
+                  <marker id="helpArrow1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </marker>
+                </defs>
+                <g class="fig-blue"><rect x="55" y="16" width="230" height="56" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="35" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600">1 · 打开</text>
+                  <text class="s" x="170" y="55" text-anchor="middle" dominant-baseline="central" font-size="12">TXT / MD / EPUB</text></g>
+                <path class="arr arr-blue" d="M170 72V84" marker-end="url(#helpArrow1)"/>
+                <g class="fig-blue"><rect x="55" y="88" width="230" height="56" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="107" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600">2 · 识别章节</text>
+                  <text class="s" x="170" y="127" text-anchor="middle" dominant-baseline="central" font-size="12">书籍管理 → 大纲</text></g>
+                <path class="arr arr-blue" d="M170 144V156" marker-end="url(#helpArrow1)"/>
+                <g class="fig-blue"><rect x="55" y="160" width="230" height="56" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="179" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600">3 · 保存</text>
+                  <text class="s" x="170" y="199" text-anchor="middle" dominant-baseline="central" font-size="12">手动保存或自动存书库</text></g>
+                <path class="arr arr-blue" d="M170 216V228" marker-end="url(#helpArrow1)"/>
+                <g class="fig-blue"><rect x="55" y="232" width="230" height="56" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="251" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600">4 · 导出</text>
+                  <text class="s" x="170" y="271" text-anchor="middle" dominant-baseline="central" font-size="12">预览 → 生成 EPUB</text></g>
+              </svg>
+              <figcaption>四步走完，一本网文就能变成规范 EPUB</figcaption>
+            </figure>
+            <ol>
+              <li><strong>打开</strong>：顶栏点「打开」，选手机里的 TXT / Markdown / EPUB。微信里点「用 EPUB 编辑器打开」效果一样。</li>
+              <li><strong>识别章节</strong>：顶栏 📖 打开「书籍管理」→「大纲」→「识别章节」，按「第 X 章 / 第一章」自动拆开长文。</li>
+              <li><strong>保存</strong>：点顶栏「保存」，或停止输入约 0.8 秒自动存入书库。</li>
+              <li><strong>导出</strong>：顶栏「导出」→ 看预览排版 → 选紧凑 / 标准 / 宽松 → 生成 EPUB，在系统分享面板选「保存到文件」。</li>
+            </ol>
+            <div class="help-note">找不到导出文件：在分享面板里选「保存到文件」，自己挑目录和文件名；不要选「发给好友」除非真要发送。</div>
+          </div>
         </details>
 
         <details>
           <summary>② 导入与乱码</summary>
-          <ul>
-            <li>支持 TXT、Markdown、EPUB；自动识别 UTF-8 / UTF-16 / GBK / Big5 等编码。</li>
-            <li>打开后是乱码：点标题栏右侧的编码按钮（显示「自动」或当前编码），换一种编码重新解码。</li>
-            <li>书库右上角「合并」可把多本 EPUB 拼成一本；PC 上把多份 TXT 一起拖进窗口会合并成一本多卷书。</li>
-            <li>网文广告（QQ 群、更新合集、短链）导入时会弹窗列出样例，点「取消」就原样保留。</li>
-          </ul>
+          <div class="help-inner">
+            <table class="help-table">
+              <tr><th>现象</th><th>怎么处理</th></tr>
+              <tr><td>打开是乱码</td><td>点标题栏右侧的编码按钮（显示「自动」或当前编码），逐个试 UTF-8、GBK、Big5、UTF-16，正文立刻正常就停。</td></tr>
+              <tr><td>EPUB 打不开</td><td>确认不是加密 / DRM 版权书；受保护的书先转成 TXT 再导入。</td></tr>
+              <tr><td>很多 TXT 想合成一本</td><td>PC 上把多份 TXT 一起拖进窗口按卷合并；手机上在书库点「合并」选多本 EPUB。</td></tr>
+              <tr><td>网文有广告</td><td>导入时弹窗列出清理样例：QQ 群、更新合集、短链。点「清理」删除，点「取消」原样保留。</td></tr>
+            </table>
+            <div class="help-note">换编码只影响当前文档的解码显示，不会改动磁盘上的原文件。</div>
+          </div>
         </details>
 
         <details>
           <summary>③ 章节、卷与图片标记</summary>
-          <ul>
-            <li>正文里的 <code>⟦CH:⟧</code> 是章节、<code>⟦VOL:⟧</code> 是卷、<code>⟦IMG:⟧</code> 是图片；导出时会自动还原，不要手改符号。</li>
-            <li>「书籍管理」→ 大纲里可改章节名、上下移排序、点「重编号」把序号排连续；删除章节时正文会并入相邻章，不丢字。</li>
-            <li>「图片」页可上传、重命名、替换、删除图片；未被引用的图片会标红提示。</li>
-            <li>「元数据」页填书名 / 作者 / 简介 / 封面，导出时写进 EPUB。</li>
-          </ul>
+          <div class="help-inner">
+            <div class="help-sample">⟦VOL:第一卷⟧<br>⟦CH:第一章 回到村里⟧<br>正文段落……<br>⟦IMG:cover.jpg⟧</div>
+            <div>
+              <span class="help-mark ch">CH 章节</span>
+              <span class="help-mark vol">VOL 卷</span>
+              <span class="help-mark img">IMG 图片</span>
+            </div>
+            <ul>
+              <li><code>⟦CH:⟧</code> 是章节，<code>⟦VOL:⟧</code> 是卷，<code>⟦IMG:⟧</code> 是图片引用；导出时自动还原成标题和图片，不要手改符号。</li>
+              <li>「大纲」页能改章节名、上下移排序、点「重编号」把序号排连续；删除章节时正文会并入相邻章，不丢字。</li>
+              <li>「图片」页可上传、重命名、替换、删除；<strong>标红</strong>的是正文引用了但库里没有的图片，点开可补。</li>
+              <li>「元数据」页填书名 / 作者 / 简介 / 封面，导出时写进 EPUB。</li>
+            </ul>
+            <div class="help-note">卷标记可以留空，例如 <code>⟦VOL:⟧</code>，只用来分段；跨卷时导出会按卷归组。</div>
+          </div>
         </details>
 
         <details>
           <summary>④ 导出、另存与排版</summary>
-          <ul>
-            <li><strong>导出</strong>：无论当前是什么格式，都生成 EPUB；导出前可预览排版，并选紧凑 / 标准 / 宽松三档样式。</li>
-            <li><strong>另存</strong>：按打开时的格式输出（TXT→TXT、MD→MD、EPUB→EPUB），内部章节标记会还原成普通标题。</li>
-            <li>导出完成后会做一次结构自检，结果直接显示在提示里。</li>
-            <li>找不到导出的文件？确认后在系统分享面板里选「保存到文件」，自己挑目录和文件名。</li>
-          </ul>
+          <div class="help-inner">
+            <div class="help-cards">
+              <div class="help-card"><h4>导出 EPUB</h4><p>不管打开时是什么格式，都生成规范 EPUB。先预览排版，支持紧凑 / 标准 / 宽松三档，导出后自检并在提示里报结果。</p></div>
+              <div class="help-card"><h4>另存原格式</h4><p>按打开时的格式输出：TXT→TXT、MD→MD、EPUB→EPUB。内部章节标记还原成普通标题，适合回传原格式。</p></div>
+            </div>
+            <table class="help-table">
+              <tr><th>样式</th><th>行距段落</th><th>适合</th></tr>
+              <tr><td>紧凑</td><td>行距小、段落紧</td><td>长篇归档、字数多看得多</td></tr>
+              <tr><td>标准</td><td>默认行距</td><td>通用，推荐先用这个</td></tr>
+              <tr><td>宽松</td><td>行距大、段距宽</td><td>手机阅读、给老人小孩看</td></tr>
+            </table>
+            <div class="help-note">导出完成后会做一次结构自检，结果直接显示在提示里；看到异常先别删原文，回退备份再处理。</div>
+          </div>
         </details>
 
         <details>
           <summary>⑤ 书库、备份与误删</summary>
-          <ul>
-            <li>点顶栏 ☰ 打开书库，可按书名搜索、按修改时间 / 书名 / 章节数排序。</li>
-            <li>每次改动前会自动留一份旧版本，每篇最多 20 份，在「备份」里一键恢复。</li>
-            <li>删除的文档进「回收站」保留 30 天，可随时还原。</li>
-            <li>「整库备份」把全部文档、快照、图片、设置打包成一个文件；恢复时<strong>覆盖恢复会清空现有书库</strong>，想保留现有内容请选「合并导入」。</li>
-          </ul>
+          <div class="help-inner">
+            <figure class="help-fig">
+              <svg viewBox="0 0 340 250" role="img" aria-label="备份恢复选择流程">
+                <title>备份与恢复选择流程</title>
+                <desc>整库备份后有两种恢复方式：覆盖恢复清空现有书库，合并导入保留现有内容</desc>
+                <defs>
+                  <marker id="helpArrow2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </marker>
+                </defs>
+                <g class="fig-green"><rect x="100" y="16" width="140" height="44" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="38" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="600">整库备份文件</text></g>
+                <path class="arr arr-green" d="M170 60V82" marker-end="url(#helpArrow2)"/>
+                <path class="arr arr-green" d="M170 82H80V100" marker-end="url(#helpArrow2)"/>
+                <path class="arr arr-green" d="M170 82H260V100" marker-end="url(#helpArrow2)"/>
+                <g class="fig-red"><rect x="16" y="104" width="128" height="56" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="80" y="123" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600">覆盖恢复</text>
+                  <text class="s" x="80" y="143" text-anchor="middle" dominant-baseline="central" font-size="11">清空现有书库</text></g>
+                <g class="fig-green"><rect x="196" y="104" width="128" height="56" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="260" y="123" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600">合并导入</text>
+                  <text class="s" x="260" y="143" text-anchor="middle" dominant-baseline="central" font-size="11">保留现有内容</text></g>
+                <path class="arr arr-red" d="M80 160V186" marker-end="url(#helpArrow2)"/>
+                <path class="arr arr-green" d="M260 160V186" marker-end="url(#helpArrow2)"/>
+                <g class="fig-red"><rect x="16" y="190" width="128" height="44" rx="9" stroke-width="0.5"/>
+                  <text class="s" x="80" y="212" text-anchor="middle" dominant-baseline="central" font-size="12">先做一次备份</text></g>
+                <g class="fig-green"><rect x="196" y="190" width="128" height="44" rx="9" stroke-width="0.5"/>
+                  <text class="s" x="260" y="212" text-anchor="middle" dominant-baseline="central" font-size="12">同名可并存</text></g>
+              </svg>
+              <figcaption>恢复方式选错会丢数据，先看这张图</figcaption>
+            </figure>
+            <ul>
+              <li>点顶栏 ☰ 打开书库，可按书名搜索，按修改时间 / 书名 / 章节数排序。</li>
+              <li>每次改动前自动留一份旧版本，每篇最多 20 份，在「备份」里一键恢复。</li>
+              <li>删除的文档进「回收站」保留 30 天，可随时还原。</li>
+              <li>「整库备份」把全部文档、快照、图片、设置打包成一个文件；恢复时<strong>覆盖恢复会清空现有书库</strong>，想保留现有内容请选「合并导入」。</li>
+            </ul>
+            <div class="help-warn">覆盖恢复前先导出一份当前整库备份，确认文件存在再动手。</div>
+          </div>
         </details>
 
         <details>
           <summary>⑥ 编辑操作</summary>
-          <ul>
-            <li>顶栏 🔍 查找替换，支持区分大小写、正则、全部替换；PC 上按 Ctrl/Cmd+F。</li>
-            <li>双击正文进入全屏专注，再双击 / 按 Esc / 返回键退出；全屏下没有工具栏，调节字号请先退出。</li>
-            <li>标题栏 A− / A+ 调字号，🌙 切夜间模式，字号和主题会记住。</li>
-            <li>PC 快捷键：Ctrl/Cmd+S 保存、Shift+S 另存、E 导出、N 新建、O 打开、F 查找；文件直接拖进窗口也能导入。</li>
-          </ul>
+          <div class="help-inner">
+            <div>
+              <span class="help-kbd">Ctrl/Cmd+S</span>保存
+              <span class="help-kbd">Shift+S</span>另存
+              <span class="help-kbd">E</span>导出
+              <span class="help-kbd">N</span>新建
+              <span class="help-kbd">O</span>打开
+              <span class="help-kbd">Ctrl/Cmd+F</span>查找
+              <span class="help-kbd">Esc</span>退出全屏
+            </div>
+            <ul>
+              <li>顶栏 🔍 查找替换，支持区分大小写、正则、全部替换；PC 上按 Ctrl/Cmd+F 直接唤起。</li>
+              <li>双击正文进入全屏专注，再双击 / 按 Esc / 按返回键退出；全屏下没有工具栏，调字号请先退出。</li>
+              <li>顶栏 A− / A+ 调字号，🌙 切夜间模式，字号和主题会记住。</li>
+              <li>PC 上文件直接拖进窗口也能导入，多份 TXT 会合并成一本多卷书。</li>
+            </ul>
+          </div>
         </details>
 
         <details>
           <summary>⑦ 更新与反馈</summary>
-          <ul>
-            <li>发现新版会弹更新提示，点「立即更新」自动下载安装。</li>
-            <li>下载失败点「重试」；暂时不想更新可点「稍后再说」，下次启动会再提醒。</li>
-            <li>遇到问题点书库里的「建议」提交，内容匿名、不含书名和正文。</li>
-            <li>所有文档只存在本机，不上传服务器；换机请用「整库备份」。</li>
-          </ul>
+          <div class="help-inner">
+            <figure class="help-fig">
+              <svg viewBox="0 0 340 210" role="img" aria-label="更新检查与失败处理流程">
+                <title>更新流程</title>
+                <desc>发现新版后点立即更新，下载失败可重试或稍后再说</desc>
+                <defs>
+                  <marker id="helpArrow3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </marker>
+                </defs>
+                <g class="fig-blue"><rect x="100" y="16" width="140" height="44" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="38" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600">发现新版弹窗</text></g>
+                <path class="arr arr-blue" d="M170 60V82" marker-end="url(#helpArrow3)"/>
+                <g class="fig-blue"><rect x="100" y="86" width="140" height="44" rx="9" stroke-width="0.5"/>
+                  <text class="t" x="170" y="108" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600">点「立即更新」</text></g>
+                <path class="arr arr-blue" d="M170 130V150" marker-end="url(#helpArrow3)"/>
+                <path class="arr arr-blue" d="M170 150H80V166" marker-end="url(#helpArrow3)"/>
+                <path class="arr arr-amber" d="M170 150H260V166" marker-end="url(#helpArrow3)"/>
+                <g class="fig-green"><rect x="16" y="170" width="128" height="34" rx="8" stroke-width="0.5"/>
+                  <text class="s" x="80" y="187" text-anchor="middle" dominant-baseline="central" font-size="12">下载完成自动安装</text></g>
+                <g class="fig-amber"><rect x="196" y="170" width="128" height="34" rx="8" stroke-width="0.5"/>
+                  <text class="s" x="260" y="187" text-anchor="middle" dominant-baseline="central" font-size="12">重试 / 稍后再说</text></g>
+              </svg>
+              <figcaption>下载失败不会卡死，可以重试或下次启动再提醒</figcaption>
+            </figure>
+            <ul>
+              <li>发现新版会弹更新提示，点「立即更新」自动下载安装。</li>
+              <li>下载失败点「重试」；暂时不想更新点「稍后再说」，下次启动会再提醒。</li>
+              <li>遇到问题点书库里的「建议」提交，内容匿名、不含书名和正文。</li>
+              <li>所有文档只存在本机，不上传服务器；换机请用「整库备份」。</li>
+            </ul>
+          </div>
         </details>
 
         <details>
-          <summary>⑧ 常见问题</summary>
-          <ul>
-            <li><strong>打开是乱码</strong>：标题栏编码按钮换一种编码重试。</li>
-            <li><strong>章节没拆开</strong>：确认原文有「第一章 / 第 1 章」这类独占一行的标题，或在大纲里手动加章节。</li>
-            <li><strong>导出后没看到文件</strong>：在分享面板选「保存到文件」，或先发给微信 / 网盘。</li>
-            <li><strong>图片不见了</strong>：书籍管理 → 图片页，标红的是缺失引用，点开可补图。</li>
-            <li><strong>误删 / 改错</strong>：先去回收站找，再用「备份」里的版本快照恢复。</li>
-          </ul>
+          <summary>⑧ 常见问题（补充）</summary>
+          <div class="help-inner">
+            <div class="help-qa"><div class="help-q">章节没拆开？</div><div class="help-a">确认原文有独占一行的「第一章 / 第 1 章」这类标题；格式不对就在大纲里手动加章节。</div></div>
+            <div class="help-qa"><div class="help-q">图片不见了？</div><div class="help-a">书籍管理 → 图片页，标红的是正文引用了但库里没有的图片，点开补图即可。</div></div>
+            <div class="help-qa"><div class="help-q">误删或改错了？</div><div class="help-a">先去回收站找，再用「备份」里的版本快照恢复；覆盖恢复会清空书库，优先用单篇快照。</div></div>
+            <div class="help-qa"><div class="help-q">手机一直提示旧版本号？</div><div class="help-a">每次启动都会联网刷新云端清单；只有离线时才显示上次缓存的版本。确认联网后重新打开，失败就点「重试」。</div></div>
+            <div class="help-qa"><div class="help-q">微信里点开只启动了 App，没导入文件？</div><div class="help-a">升级到最新版；在微信里选「用 EPUB 编辑器打开」，冷启动时 App 会主动拉取待打开文件。</div></div>
+            <div class="help-qa"><div class="help-q">导出后没看到文件？</div><div class="help-a">在系统分享面板选「保存到文件」，自己挑目录；或先发给微信 / 网盘再另存。</div></div>
+          </div>
         </details>
       </div>
     </aside>

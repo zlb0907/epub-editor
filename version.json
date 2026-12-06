@@ -1,10 +1,14 @@
 {
-  "code": 22,
-  "name": "1.29.0",
-  "notes": "新增内置「使用帮助」：书库里点开即可查看导入、章节、导出、备份等操作步骤，离线可用。",
+  "code": 23,
+  "name": "1.29.1",
+  "notes": "使用帮助升级为图文版：步骤流程图、编码对照表、符号示例、备份分支图，离线可用。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
   "download_url": "https://gitee.com/zlbku/epub-editor-release/releases/download/latest/EpubEditor.apk",
   "fallback_url": "https://666032.xyz/epub/EpubEditor.apk",
   "min_android": 22,
-  "force": true
+  "force": true,
+  "pc_code": 24,
+  "pc_name": "1.30.0",
+  "pc_notes": "修复意见反馈入口与菜单；安装包改从网盘下载，更新弹窗可直接用浏览器打开。",
+  "pc_full_url": "https://pan.quark.cn/s/c4a8e5fc771d"
 }

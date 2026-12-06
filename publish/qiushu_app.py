@@ -42,7 +42,7 @@ ADMIN_PASSWORD = ""
 # 只有拿到这串密钥的完整网址才能打开管理页；旧 /qiushu/admin 返回 404，
 # 与「页面不存在」完全一致，不提示、不跳转。要换密钥就改这里，并同步更新
 # 本机「管理入口（勿公开）.txt」；发行目录不放快捷方式，别公开这串密钥。
-ADMIN_PATH_KEY = "6SjLyPwasB_J"
+ADMIN_PATH_KEY = os.environ.get("QIUSHU_ADMIN_PATH_KEY", "").strip()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TPL_DIR = os.path.join(HERE, "qiushu_templates")

@@ -8,3 +8,10 @@ preview-*.png
 __pycache__/
 *.pyc
 .gitee-token
+
+# FPK 打包产物与飞牛签名材料（不开源）
+fpk/
+fpk-wenzigongfang.patch
+_fpk-sign/
+*.fpk
+github-token.txt
