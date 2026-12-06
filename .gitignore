@@ -15,3 +15,11 @@ fpk-wenzigongfang.patch
 _fpk-sign/
 *.fpk
 github-token.txt
+
+# 测试 / 截图脚本与内部文档（本地保留，不进公开仓库）
+e2e-*.mjs
+test-*.mjs
+shot-*.mjs
+功能分析与规划.md
+在线更新-部署说明.md
+README-simplify.patch
