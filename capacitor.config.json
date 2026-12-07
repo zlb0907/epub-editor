@@ -8,6 +8,9 @@
   "plugins": {
     "Filesystem": {
       "group": "epubeditor"
+    },
+    "CapacitorHttp": {
+      "enabled": true
     }
   }
 }

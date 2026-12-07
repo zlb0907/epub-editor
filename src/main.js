@@ -15,6 +15,8 @@ import {
 import { exportFile } from './export.js'
 import { Filesystem, Directory } from '@capacitor/filesystem'
 import * as goal from './goal.js'
+import { Capacitor } from '@capacitor/core'
+import { loadWebDavConfig, saveWebDavConfig, clearWebDavConfig, davList, davDownload } from './webdav.js'
 import { scanSensitive, collectWords } from './sensitive.js'
 import './style.css'
 
@@ -84,6 +86,40 @@ const els = {
   docSearch: $('#doc-search'),
   docSort: $('#doc-sort'),
   fileInput: $('#file-input'),
+  btnNasImport: $('#btn-nas-import'),
+  btnWebdav: $('#btn-webdav'),
+  btnRepo: $('#btn-repo'),
+  menu: $('#app-menu'),
+  menuMask: $('[data-role="menu-mask"]'),
+  btnCloseMenu: $('#btn-close-menu'),
+  sourceDialog: $('#source-dialog'),
+  sourceMask: $('[data-role="source-mask"]'),
+  btnCloseSource: $('#btn-close-source'),
+  btnCloseWebdav: $('#btn-close-webdav'),
+  wdSheet: $('#webdav-sheet'),
+  wdMask: $('[data-role="webdav-mask"]'),
+  wdConnect: $('#wd-connect'),
+  wdForget: $('#wd-forget'),
+  wdUrl: $('#wd-url'),
+  wdUser: $('#wd-user'),
+  wdPass: $('#wd-pass'),
+  wdDir: $('#wd-dir'),
+  wdList: $('#wd-list'),
+  wdPage: $('#wd-page'),
+  wdUp: $('#wd-up'),
+  wdOk: $('#wd-ok'),
+  repoDialog: $('#repo-dialog'),
+  repoMask: $('[data-role="repo-mask"]'),
+  btnCloseRepo: $('#btn-close-repo'),
+  nasSheet: $('#nas-sheet'),
+  nasMask: $('[data-role="nas-mask"]'),
+  btnCloseNas: $('#btn-close-nas'),
+  nasDir: $('#nas-dir'),
+  nasList: $('#nas-list'),
+  nasPrev: $('#nas-prev'),
+  nasNext: $('#nas-next'),
+  nasPage: $('#nas-page'),
+  nasOk: $('#nas-ok'),
   btnEncoding: $('#btn-encoding'),
   encodingSheet: $('#encoding-sheet'),
   encodingMask: $('[data-role="encoding-mask"]'),
@@ -792,6 +828,236 @@ async function commitImport(parsed) {
     ? ` · 图片缺失 ${missing.size} 张（${[...missing].slice(0, 2).join('、')}${missing.size > 2 ? '…' : ''}）`
     : ''
   toast(`已导入 ${formatLabel(parsed.format)}${encName ? ' · ' + encName : ''}${extra}${missingText}`)
+}
+
+/* ── 从 NAS 授权目录导入：服务端列目录 + 读文件，前端复用 handleFile ── */
+const NAS_PREFIX = location.pathname.startsWith('/app/wenzigongfang') ? '/app/wenzigongfang' : ''
+
+async function nasApi(path, body = {}) {
+  const res = await fetch(NAS_PREFIX + '/api/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error('HTTP ' + res.status)
+  return res.json()
+}
+
+let nasReady = false
+
+function openMenu() {
+  if (!els.menu) return
+  els.menu.classList.add('open')
+  els.menu.setAttribute('aria-hidden', 'false')
+  els.menuMask.classList.add('show')
+}
+
+function closeMenu() {
+  if (!els.menu) return
+  els.menu.classList.remove('open')
+  els.menu.setAttribute('aria-hidden', 'true')
+  els.menuMask.classList.remove('show')
+}
+
+function openSourceDialog() {
+  if (!nasReady) { els.fileInput.click(); return }
+  els.sourceDialog.classList.add('open')
+  els.sourceDialog.setAttribute('aria-hidden', 'false')
+  els.sourceMask.classList.add('show')
+}
+
+function closeSourceDialog() {
+  els.sourceDialog.classList.remove('open')
+  els.sourceDialog.setAttribute('aria-hidden', 'true')
+  els.sourceMask.classList.remove('show')
+}
+
+const REPO_URLS = {
+  github: 'https://github.com/zlb0907/epub-editor',
+  gitee: 'https://gitee.com/zlbku/epub-editor',
+}
+
+function openRepoDialog() {
+  if (!els.repoDialog) return
+  els.repoDialog.classList.add('open')
+  els.repoMask.classList.add('show')
+}
+
+function closeRepoDialog() {
+  if (!els.repoDialog) return
+  els.repoDialog.classList.remove('open')
+  els.repoMask.classList.remove('show')
+}
+
+function openRepoLink(key) {
+  const url = REPO_URLS[key]
+  if (!url) return
+  if (!window.open(url, '_blank', 'noopener')) toast('弹出窗口被拦截，请允许后重试')
+}
+
+/* ── 通用 WebDAV：任意标准 WebDAV 服务，列目录 + 多选导入 ── */
+let wdCfg = loadWebDavConfig()
+let wdDir = ''
+let wdChosen = new Map()  // path -> entry，重绘后仍能按 path 命中勾选态
+
+function wdFillForm() {
+  if (!els.wdUrl) return
+  els.wdUrl.value = wdCfg.url || ''
+  els.wdUser.value = wdCfg.user || ''
+  els.wdPass.value = wdCfg.pass || ''
+}
+
+function closeWebDavSheet() {
+  if (!els.wdSheet) return
+  els.wdSheet.classList.remove('open')
+  els.wdSheet.setAttribute('aria-hidden', 'true')
+  els.wdMask.classList.remove('show')
+}
+
+function wdPaintCount() {
+  if (!els.wdOk) return
+  els.wdOk.textContent = `导入所选 (${wdChosen.size})`
+  els.wdOk.disabled = !wdChosen.size
+}
+
+function wdGoUp() {
+  const root = wdCfg.url.replace(/\/$/, '')
+  const u = wdDir.replace(/\/$/, '')
+  wdDir = (u === root) ? '' : (u.slice(0, u.lastIndexOf('/')) || '')
+  wdChosen.clear()
+  wdPaint()
+}
+
+async function wdPaint() {
+  if (!wdCfg.url) { toast('请先填写 WebDAV 地址'); return }
+  els.wdDir.textContent = wdDir || wdCfg.url
+  els.wdPage.textContent = '读取中…'
+  els.wdList.innerHTML = ''
+  let r
+  try { r = await davList(wdCfg, wdDir) }
+  catch (e) { els.wdPage.textContent = '连接失败：' + e.message; return }
+  wdDir = r.dir
+  els.wdDir.textContent = wdDir
+  els.wdPage.textContent = `${r.entries.length} 项 · 已选 ${wdChosen.size}`
+  if (wdDir.replace(/\/$/, '') !== wdCfg.url.replace(/\/$/, '')) {
+    const up = document.createElement('div')
+    up.className = 'nas-row nas-up'
+    up.textContent = '↑ 上一级'
+    up.onclick = wdGoUp
+    els.wdList.appendChild(up)
+  }
+  for (const e of r.entries) {
+    const row = document.createElement('div')
+    row.className = 'nas-row'
+    if (e.type === 'dir') {
+      row.textContent = '📁 ' + e.name
+      row.onclick = () => { wdDir = e.path; wdChosen.clear(); wdPaint() }
+    } else {
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.checked = wdChosen.has(e.path)
+      cb.onchange = () => { cb.checked ? wdChosen.set(e.path, e) : wdChosen.delete(e.path); wdPaintCount() }
+      const label = document.createElement('label')
+      label.append(cb, document.createTextNode('📄 ' + e.name))
+      row.appendChild(label)
+    }
+    els.wdList.appendChild(row)
+  }
+  wdPaintCount()
+}
+
+function openWebDavImport() {
+  if (!els.wdSheet) return
+  wdCfg = loadWebDavConfig()
+  wdDir = ''
+  wdChosen.clear()
+  wdFillForm()
+  els.wdSheet.classList.add('open')
+  els.wdSheet.setAttribute('aria-hidden', 'false')
+  els.wdMask.classList.add('show')
+  if (wdCfg.url) wdPaint()
+}
+
+function closeNasSheet() {
+  els.nasSheet.classList.remove('open')
+  els.nasMask.classList.remove('show')
+}
+
+async function openNasImport() {
+  let cfg
+  try { cfg = await nasApi('nas-config') } catch { toast('NAS 接口不可用'); return }
+  if (!cfg.enabled) { toast('未授权 NAS 目录，请在应用设置 → 访问权限里授权'); return }
+  let dir = cfg.roots[0]
+  let page = 1
+  const chosen = new Set()
+
+  function paintCount() {
+    els.nasOk.textContent = `导入所选 (${chosen.size})`
+    els.nasOk.disabled = !chosen.size
+  }
+
+  async function paint() {
+    let r
+    try { r = await nasApi('nas-list', { dir, page }) } catch (e) { toast('列目录失败：' + e.message); return }
+    els.nasDir.textContent = r.dir
+    els.nasPage.textContent = `第 ${r.page} 页 · 共 ${r.total} 项 · 已选 ${chosen.size}`
+    els.nasPrev.disabled = page <= 1
+    els.nasNext.disabled = !r.hasMore
+    els.nasList.innerHTML = ''
+    if (r.parent && r.parent !== r.dir) {
+      const up = document.createElement('div')
+      up.className = 'nas-row nas-up'
+      up.textContent = '↑ 上一级'
+      up.onclick = () => { dir = r.parent; page = 1; paint() }
+      els.nasList.appendChild(up)
+    }
+    for (const e of r.entries) {
+      const row = document.createElement('div')
+      row.className = 'nas-row'
+      if (e.type === 'dir') {
+        row.textContent = '📁 ' + e.name
+        row.onclick = () => { dir = e.path; page = 1; paint() }
+      } else {
+        const cb = document.createElement('input')
+        cb.type = 'checkbox'
+        cb.checked = chosen.has(e.path)
+        cb.onchange = () => { cb.checked ? chosen.add(e.path) : chosen.delete(e.path); paintCount() }
+        const label = document.createElement('label')
+        label.append(cb, document.createTextNode('📄 ' + e.name))
+        row.appendChild(label)
+      }
+      els.nasList.appendChild(row)
+    }
+    paintCount()
+  }
+
+  els.nasPrev.onclick = () => { if (page > 1) { page--; paint() } }
+  els.nasNext.onclick = () => { page++; paint() }
+  els.nasOk.onclick = async () => {
+    if (!chosen.size) return
+    els.nasOk.disabled = true
+    els.nasOk.textContent = '导入中…'
+    let ok = 0, fail = 0
+    for (const path of chosen) {
+      try {
+        const res = await fetch(NAS_PREFIX + '/api/nas-file', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path }),
+        })
+        if (!res.ok) throw new Error('HTTP ' + res.status)
+        const buf = await res.arrayBuffer()
+        const name = decodeURIComponent(res.headers.get('X-File-Name') || path.split(/[\/]/).pop())
+        await handleFile(new File([buf], name))
+        ok++
+      } catch (e) { console.error(e); fail++ }
+    }
+    closeNasSheet()
+    toast(fail ? `已导入 ${ok} 个，${fail} 个失败` : `已导入 ${ok} 个文件`)
+  }
+  await paint()
+  els.nasSheet.classList.add('open')
+  els.nasMask.classList.add('show')
 }
 
 async function handleFiles(fileList) {
@@ -2543,12 +2809,82 @@ function bindEvents() {
   els.btnSaveAs.addEventListener('click', doSaveAs)
   els.btnExport.addEventListener('click', doExport)
   els.btnTheme.addEventListener('click', toggleTheme)
-  els.btnDocs.addEventListener('click', openDrawer)
+  els.btnDocs.addEventListener('click', openMenu)
+  els.btnCloseMenu.addEventListener('click', closeMenu)
+  els.menuMask.addEventListener('click', closeMenu)
+  document.querySelectorAll('.menu-item').forEach(b => {
+    b.addEventListener('click', () => {
+      const target = b.dataset.target
+      const action = b.dataset.action
+      closeMenu()
+      if (target) {
+        const el = document.getElementById(target)
+        if (el) el.click()
+        return
+      }
+      if (action === 'open-local') els.fileInput.click()
+      else if (action === 'docs') openDrawer()
+      else if (action === 'github' || action === 'gitee') openRepoLink(action)
+    })
+  })
   els.btnCloseDrawer.addEventListener('click', closeDrawer)
   if (els.docSearch) els.docSearch.addEventListener('input', renderDocList)
   if (els.docSort) els.docSort.addEventListener('change', renderDocList)
   els.drawerMask.addEventListener('click', closeDrawer)
-  els.btnOpen.addEventListener('click', () => els.fileInput.click())
+  els.btnOpen.addEventListener('click', openSourceDialog)
+  els.btnCloseSource.addEventListener('click', closeSourceDialog)
+  els.sourceMask.addEventListener('click', closeSourceDialog)
+  document.querySelectorAll('.repo-row[data-source]').forEach(b => {
+    b.addEventListener('click', () => {
+      closeSourceDialog()
+      if (b.dataset.source === 'nas') openNasImport()
+      else if (b.dataset.source === 'webdav') openWebDavImport()
+      else els.fileInput.click()
+    })
+  })
+  if (els.btnNasImport) els.btnNasImport.addEventListener('click', openNasImport)
+  if (els.btnWebdav) els.btnWebdav.addEventListener('click', openWebDavImport)
+  if (els.btnCloseWebdav) els.btnCloseWebdav.addEventListener('click', closeWebDavSheet)
+  if (els.wdMask) els.wdMask.addEventListener('click', closeWebDavSheet)
+  if (els.wdConnect) els.wdConnect.addEventListener('click', async () => {
+    wdCfg = { url: els.wdUrl.value.trim(), user: els.wdUser.value, pass: els.wdPass.value }
+    if (!wdCfg.url) { toast('请填写 WebDAV 地址'); return }
+    saveWebDavConfig(wdCfg)
+    wdDir = ''
+    wdChosen.clear()
+    await wdPaint()
+  })
+  if (els.wdForget) els.wdForget.addEventListener('click', () => {
+    clearWebDavConfig()
+    wdCfg = { url: '', user: '', pass: '' }
+    wdChosen.clear()
+    wdFillForm()
+    els.wdList.innerHTML = ''
+    els.wdDir.textContent = '—'
+    els.wdPage.textContent = ''
+    toast('凭据已清除')
+  })
+  if (els.wdUp) els.wdUp.addEventListener('click', wdGoUp)
+  if (els.wdOk) els.wdOk.addEventListener('click', async () => {
+    if (!wdChosen.size) return
+    els.wdOk.disabled = true
+    els.wdOk.textContent = '导入中…'
+    let ok = 0, fail = 0
+    for (const { path, type } of wdChosen.values()) {
+      if (type !== 'file') continue
+      try { await handleFile(await davDownload(wdCfg, path)); ok++ }
+      catch (e) { console.error(e); fail++ }
+    }
+    wdChosen.clear()
+    closeWebDavSheet()
+    toast(fail ? `已导入 ${ok} 个，${fail} 个失败` : `已导入 ${ok} 个文件`)
+  })
+  if (els.btnRepo) els.btnRepo.addEventListener('click', openRepoDialog)
+  if (els.btnCloseRepo) els.btnCloseRepo.addEventListener('click', closeRepoDialog)
+  if (els.repoMask) els.repoMask.addEventListener('click', closeRepoDialog)
+  document.querySelectorAll('.repo-row').forEach(b => b.addEventListener('click', () => openRepoLink(b.dataset.repo)))
+  if (els.btnCloseNas) els.btnCloseNas.addEventListener('click', closeNasSheet)
+  if (els.nasMask) els.nasMask.addEventListener('click', closeNasSheet)
   els.fileInput.addEventListener('change', (e) => handleFiles(e.target.files))
   els.btnEncoding.addEventListener('click', openEncodingSheet)
   els.btnCloseEncoding.addEventListener('click', closeEncodingSheet)
@@ -2590,6 +2926,9 @@ function bindEvents() {
     const searchPanel = document.querySelector('.cm-search')
     if (searchPanel) return
     // 依次关闭打开的底部面板
+    if (els.menu && els.menu.classList.contains('open')) { closeMenu(); return }
+    if (els.sourceDialog && els.sourceDialog.classList.contains('open')) { closeSourceDialog(); return }
+    if (els.repoDialog && els.repoDialog.classList.contains('open')) { closeRepoDialog(); return }
     if (els.helpSheet.classList.contains('open')) { closeHelpSheet(); return }
     if (els.goalSheet.classList.contains('open')) { closeGoalSheet(); return }
     if (els.tocSheet.classList.contains('open')) { closeTocSheet(); return }
@@ -2865,6 +3204,15 @@ async function boot() {
   else await newDoc()
   updateStats()
   updateTocButton()
+  try {
+    const cfg = await nasApi('nas-config')
+    nasReady = !!cfg.enabled
+    if (nasReady) document.querySelectorAll('.menu-nas').forEach(el => el.classList.remove('hidden'))
+  } catch { /* 非飞牛端无此接口，按钮保持隐藏 */ }
+  // Android 原生层可绕开 CORS，显示 WebDAV 入口
+  if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
+    document.querySelectorAll('.menu-webdav').forEach(el => el.classList.remove('hidden'))
+  }
 }
 
 boot()

@@ -15,16 +15,22 @@
       </div>
       <div class="topbar-actions">
         <button id="btn-new" class="icon-btn" title="新建">＋</button>
-        <button id="btn-open" class="icon-btn" title="打开文件">打开</button>
+        <button id="btn-open" class="icon-btn" title="打开文件（本地 / NAS）">打开</button>
         <button id="btn-save" class="icon-btn" title="保存到书库">保存</button>
-        <button id="btn-save-as" class="icon-btn" title="另存为文件（按打开格式：TXT→TXT，MD→MD，EPUB→EPUB）">另存</button>
         <button id="btn-export" class="icon-btn" title="导出为 EPUB（任何格式都生成 EPUB）">导出</button>
-        <button id="btn-find" class="icon-btn" title="查找替换（Ctrl+F）" aria-label="查找替换">🔍</button>
-        <button id="btn-tools" class="icon-btn" title="敏感词检测" aria-label="敏感词检测">🛠</button>
-        <button id="btn-theme" class="icon-btn" title="夜间模式">🌙</button>
-        <button id="btn-book" class="icon-btn" title="书籍管理（大纲/图片/元数据）" aria-label="书籍管理">📖</button>
-        <button id="btn-fullscreen" class="icon-btn" title="全屏编辑（双击正文也可切换）" aria-label="全屏编辑">⛶</button>
-        <button id="btn-docs" class="icon-btn" title="文档列表">☰</button>
+        <button id="btn-docs" class="icon-btn" title="全部功能菜单">☰</button>
+        <!-- 低频按钮收进 ☰ 菜单；DOM 保留以复用原有事件绑定，hidden 不占顶栏 -->
+        <button id="btn-nas-import" class="icon-btn hidden" title="从 NAS 授权目录导入文档">NAS</button>
+        <button id="btn-webdav" class="icon-btn hidden" title="从 WebDAV 网络目录导入文档">☁</button>
+        <button id="btn-save-as" class="icon-btn hidden" title="另存为文件">另存</button>
+        <button id="btn-find" class="icon-btn hidden" title="查找替换">🔍</button>
+        <button id="btn-tools" class="icon-btn hidden" title="敏感词检测">🛠</button>
+        <button id="btn-theme" class="icon-btn hidden" title="夜间模式">🌙</button>
+        <button id="btn-book" class="icon-btn hidden" title="书籍管理">📖</button>
+        <button id="btn-fullscreen" class="icon-btn hidden" title="全屏编辑">⛶</button>
+        <button id="btn-repo" class="icon-btn repo-btn" title="开源仓库（GitHub / Gitee）" aria-label="开源仓库">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        </button>
       </div>
     </header>
 
@@ -80,6 +86,49 @@
       <div id="doc-list" class="doc-list"></div>
     </aside>
     <div id="drawer-mask" class="drawer-mask"></div>
+
+    <div id="webdav-mask" class="drawer-mask" data-role="webdav-mask"></div>
+    <aside id="webdav-sheet" class="encoding-sheet nas-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>WebDAV 网络目录</span>
+        <button id="btn-close-webdav" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="wd-config">
+        <input id="wd-url" class="wd-input" type="text" placeholder="https://dav.example.com:5006/" autocomplete="off" spellcheck="false" />
+        <div class="wd-row">
+          <input id="wd-user" class="wd-input" type="text" placeholder="账号（可选）" autocomplete="username" />
+          <input id="wd-pass" class="wd-input" type="password" placeholder="密码（可选）" autocomplete="current-password" />
+        </div>
+        <div class="wd-row">
+          <button id="wd-connect" class="drawer-head-btn">连接</button>
+          <button id="wd-forget" class="drawer-head-btn">清除凭据</button>
+        </div>
+        <div class="encoding-hint">填 WebDAV 根地址（含端口与路径），如飞牛 https://xxx.fn.connect/、群晖 https://IP:5006/webdav/。账号密码只存本机，可随时清除。</div>
+      </div>
+      <div class="encoding-hint nas-dir" id="wd-dir">—</div>
+      <div class="nas-list" id="wd-list"></div>
+      <div class="nas-foot">
+        <span class="nas-page" id="wd-page"></span>
+        <button id="wd-up" class="drawer-head-btn">↑ 上一级</button>
+        <button id="wd-ok" class="drawer-head-btn">导入所选</button>
+      </div>
+    </aside>
+
+    <div id="nas-mask" class="drawer-mask" data-role="nas-mask"></div>
+    <aside id="nas-sheet" class="encoding-sheet nas-sheet" aria-hidden="true">
+      <div class="drawer-head">
+        <span>从 NAS 导入</span>
+        <button id="btn-close-nas" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="encoding-hint nas-dir" id="nas-dir">—</div>
+      <div class="nas-list" id="nas-list"></div>
+      <div class="nas-foot">
+        <span class="nas-page" id="nas-page"></span>
+        <button id="nas-prev" class="drawer-head-btn">← 上一页</button>
+        <button id="nas-next" class="drawer-head-btn">下一页 →</button>
+        <button id="nas-ok" class="drawer-head-btn">导入所选</button>
+      </div>
+    </aside>
 
     <div id="encoding-mask" class="drawer-mask" data-role="encoding-mask"></div>
     <aside id="encoding-sheet" class="encoding-sheet" aria-hidden="true">
@@ -292,6 +341,97 @@
       <div class="suggest-actions"><button id="btn-suggest-submit" class="library-btn primary">提交建议</button></div>
       <div id="suggest-msg" class="suggest-msg"></div>
     </aside>
+
+
+    <div id="menu-mask" class="menu-mask" data-role="menu-mask"></div>
+    <nav id="app-menu" class="app-menu" aria-hidden="true">
+      <div class="drawer-head"><span>全部功能</span><button id="btn-close-menu" class="icon-btn" title="关闭">✕</button></div>
+      <div class="menu-scroll">
+        <div class="menu-group">
+          <div class="menu-group-title">文件</div>
+          <button class="menu-item" data-target="btn-new"><span class="mi-icon">＋</span>新建文档</button>
+          <button class="menu-item" data-action="open-local"><span class="mi-icon">📂</span>打开本地文件</button>
+          <button class="menu-item" data-target="btn-save"><span class="mi-icon">💾</span>保存到书库</button>
+          <button class="menu-item" data-target="btn-save-as"><span class="mi-icon">📄</span>另存为文件</button>
+          <button class="menu-item" data-target="btn-export"><span class="mi-icon">📦</span>导出 EPUB</button>
+          <button class="menu-item menu-nas hidden" data-target="btn-nas-import"><span class="mi-icon">🏠</span>从 NAS 导入</button>
+          <button class="menu-item menu-webdav hidden" data-target="btn-webdav"><span class="mi-icon">☁</span>从 WebDAV 导入</button>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-title">书库</div>
+          <button class="menu-item" data-action="docs"><span class="mi-icon">📚</span>文档列表</button>
+          <button class="menu-item" data-target="btn-merge-epub"><span class="mi-icon">🔗</span>合并 EPUB</button>
+          <button class="menu-item" data-target="btn-backups"><span class="mi-icon">🗃</span>备份与恢复</button>
+          <button class="menu-item" data-target="btn-trash"><span class="mi-icon">🗑</span>回收站</button>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-title">编辑</div>
+          <button class="menu-item" data-target="btn-find"><span class="mi-icon">🔍</span>查找替换</button>
+          <button class="menu-item" data-target="btn-tools"><span class="mi-icon">🛠</span>敏感词检测</button>
+          <button class="menu-item" data-target="btn-encoding"><span class="mi-icon">🔤</span>切换编码</button>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-title">阅读</div>
+          <button class="menu-item" data-target="btn-theme"><span class="mi-icon">🌙</span>夜间模式</button>
+          <button class="menu-item" data-target="btn-fullscreen"><span class="mi-icon">⛶</span>全屏编辑</button>
+          <button class="menu-item" data-target="stat-toc"><span class="mi-icon">📑</span>章节目录</button>
+          <button class="menu-item" data-target="btn-font-minus"><span class="mi-icon">A−</span>缩小字号</button>
+          <button class="menu-item" data-target="btn-font-plus"><span class="mi-icon">A＋</span>放大字号</button>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-title">书籍</div>
+          <button class="menu-item" data-target="btn-book"><span class="mi-icon">📖</span>书籍管理</button>
+          <button class="menu-item" data-target="stat-goal"><span class="mi-icon">🎯</span>码字目标</button>
+        </div>
+        <div class="menu-group">
+          <div class="menu-group-title">关于</div>
+          <button class="menu-item" data-target="btn-suggest"><span class="mi-icon">✉</span>意见反馈</button>
+          <button class="menu-item" data-target="btn-help-drawer"><span class="mi-icon">❓</span>使用帮助</button>
+          <button class="menu-item" data-action="github"><span class="mi-icon">🐙</span>GitHub</button>
+          <button class="menu-item" data-action="gitee"><span class="mi-icon">G</span>Gitee（国内）</button>
+        </div>
+      </div>
+    </nav>
+
+    <div id="source-mask" class="repo-mask" data-role="source-mask"></div>
+    <div id="source-dialog" class="repo-dialog" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="drawer-head"><span>打开文件</span><button id="btn-close-source" class="icon-btn" title="关闭">✕</button></div>
+      <div class="encoding-hint">选择文档来源，导入后不会改动原文件。</div>
+      <button class="repo-row" data-source="local" type="button">
+        <span class="repo-gitee-mark">📱</span>
+        <span class="repo-row-text">本地文件（手机 / 电脑）</span>
+        <span class="repo-row-arrow">›</span>
+      </button>
+      <button class="repo-row menu-webdav hidden" data-source="webdav" type="button">
+        <span class="repo-gitee-mark">☁</span>
+        <span class="repo-row-text">WebDAV 网络目录</span>
+        <span class="repo-row-arrow">›</span>
+      </button>
+      <button class="repo-row menu-nas hidden" data-source="nas" type="button">
+        <span class="repo-gitee-mark">🏠</span>
+        <span class="repo-row-text">NAS 授权目录</span>
+        <span class="repo-row-arrow">›</span>
+      </button>
+    </div>
+
+    <div id="repo-mask" class="repo-mask" data-role="repo-mask"></div>
+    <div id="repo-dialog" class="repo-dialog" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="drawer-head">
+        <span>开源仓库</span>
+        <button id="btn-close-repo" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="encoding-hint">EPUB 编辑器完全免费开源（MIT）。文档只存在本机浏览器，不会上传。</div>
+      <button class="repo-row" data-repo="github" type="button">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span class="repo-row-text">GitHub · zlb0907/epub-editor</span>
+        <span class="repo-row-arrow">›</span>
+      </button>
+      <button class="repo-row" data-repo="gitee" type="button">
+        <span class="repo-gitee-mark">G</span>
+        <span class="repo-row-text">Gitee · zlbku/epub-editor（国内）</span>
+        <span class="repo-row-arrow">›</span>
+      </button>
+    </div>
 
     <div id="preview-mask" class="drawer-mask" data-role="preview-mask"></div>
     <aside id="preview-sheet" class="encoding-sheet preview-sheet" aria-hidden="true">

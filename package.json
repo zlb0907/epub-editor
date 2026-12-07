@@ -1,6 +1,6 @@
 {
   "name": "wenzigongfang",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "文字工坊 - 手机端 EPUB / TXT / Markdown 文字编辑工具",
   "private": true,
   "type": "module",

@@ -1,5 +1,5 @@
 {
-  "code": 23,
+  "code": 24,
   "name": "1.29.1",
   "notes": "使用帮助升级为图文版：步骤流程图、编码对照表、符号示例、备份分支图，离线可用。",
   "update_url": "https://soshu.pythonanywhere.com/epub/update.json",
